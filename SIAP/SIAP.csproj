@@ -206,6 +206,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Adecuaciones.aspx" />
+    <Content Include="ArchivoMaestro.aspx" />
     <Content Include="assets\css\argon-dashboard.css" />
     <Content Include="assets\css\argon-dashboard.min.css" />
     <Content Include="assets\css\bootstrap.css" />
@@ -281,21 +282,28 @@
     <Content Include="assets\img\small-logos\logo-spotify.svg" />
     <Content Include="assets\img\small-logos\logo-webdev.svg" />
     <Content Include="assets\img\small-logos\logo-xd.svg" />
+    <Content Include="assets\img\team-2.jpg" />
     <Content Include="assets\js\Adecuaciones.js" />
+    <Content Include="assets\js\AdecuacionesLista.js" />
+    <Content Include="assets\js\ArchivoMaestro.js" />
     <Content Include="assets\js\argon-dashboard.js" />
     <Content Include="assets\js\argon-dashboard.min.js" />
     <Content Include="assets\js\bootstrap-datepicker.min.js" />
     <Content Include="assets\js\bootstrap.js" />
     <Content Include="assets\js\buttons.js" />
+    <Content Include="assets\js\CapturaAdecuacion.js" />
     <Content Include="assets\js\ConfiguracionGeneral.js" />
     <Content Include="assets\js\core\bootstrap.bundle.min.js" />
     <Content Include="assets\js\core\bootstrap.min.js" />
     <Content Include="assets\js\core\popper.min.js" />
     <Content Include="assets\js\Correspondencia.js" />
     <Content Include="assets\js\dataTables.bootstrap5.min.js" />
+    <Content Include="assets\js\DetalleAdecuacion.js" />
+    <Content Include="assets\js\DetalleClave.js" />
     <Content Include="assets\js\DetalleOficio.js" />
     <Content Include="assets\js\EliminarSesion.js" />
     <Content Include="assets\js\flatpickr.min.js" />
+    <Content Include="assets\js\ImportarAdecuaciones.js" />
     <Content Include="assets\js\jquery-3.5.1.js" />
     <Content Include="assets\js\jquery-migrate-3.0.0.js" />
     <Content Include="assets\js\jquery-ui-1.8.custom.min.js" />
@@ -333,7 +341,6 @@
     <Content Include="assets\js\SweetAlert2\popper\popper.min.js" />
     <Content Include="assets\js\vanilla.js" />
     <Content Include="bin\Microsoft.CodeDom.Providers.DotNetCompilerPlatform.dll" />
-    <Content Include="bin\Microsoft.CodeDom.Providers.DotNetCompilerPlatform.xml" />
     <Content Include="bin\roslyn\csc.exe" />
     <Content Include="bin\roslyn\csi.exe" />
     <Content Include="bin\roslyn\Microsoft.Build.Tasks.CodeAnalysis.dll" />
@@ -375,9 +382,13 @@
     <Content Include="bin\roslyn\VBCSCompiler.exe" />
     <Content Include="bin\SIAP.dll" />
     <Content Include="bin\SIAP.pdb" />
+    <Content Include="CapturaAdecuacion.aspx" />
     <Content Include="Catalogos.aspx" />
     <Content Include="Configuracion.aspx" />
     <Content Include="Dashboard.aspx" />
+    <Content Include="DetalleAdecuacion.aspx" />
+    <Content Include="DetalleClave.aspx" />
+    <Content Include="DetalleOficio.aspx" />
     <Content Include="Global.asax" />
     <Content Include="img\2.png" />
     <Content Include="img\3.png" />
@@ -386,6 +397,7 @@
     <Content Include="img\fondo.png" />
     <Content Include="img\modificar.png" />
     <Content Include="img\print.png" />
+    <Content Include="ImportarAdecuaciones.aspx" />
     <Content Include="js\catalogos.js" />
     <Content Include="Login.aspx" />
     <Content Include="Menu.aspx" />
@@ -395,8 +407,6 @@
     <Content Include="Bitacora.aspx" />
     <Content Include="Ministraciones.aspx" />
     <Content Include="obj\Debug\SIAP.csproj.FileListAbsolute.txt" />
-    <Content Include="obj\Debug\SIAP.dll" />
-    <Content Include="obj\Debug\SIAP.pdb" />
     <Content Include="Presupuesto_Inicial.aspx" />
     <Content Include="Web.config" />
     <Content Include="WebService1.asmx" />
@@ -410,6 +420,12 @@
       <DependentUpon>Adecuaciones.aspx</DependentUpon>
     </Compile>
     <Compile Include="App_Start\WebApiConfig.cs" />
+    <Compile Include="ArchivoMaestro.aspx.cs">
+      <DependentUpon>ArchivoMaestro.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ArchivoMaestro.aspx.designer.cs">
+      <DependentUpon>ArchivoMaestro.aspx</DependentUpon>
+    </Compile>
     <Compile Include="Catalogos.aspx.cs">
       <DependentUpon>Catalogos.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
@@ -426,6 +442,7 @@
     </Compile>
     <Compile Include="Controlador.cs" />
     <Compile Include="Controllers\AdecuacionesController.cs" />
+    <Compile Include="Controllers\AdecuacionMotorController.cs" />
     <Compile Include="Controllers\CatalogosController.cs" />
     <Compile Include="Controllers\ConfiguraciongeneralController.cs" />
     <Compile Include="Controllers\CorrespondenciasController.cs" />
@@ -443,10 +460,19 @@
     <Compile Include="Data\Turnado.cs" />
     <Compile Include="DbConnectionFactory.cs" />
     <Compile Include="Helpers\Seguridad.cs" />
+    <Compile Include="Models\AdecuacionMotorModels.cs" />
+    <Compile Include="Models\ArchivoMaestroModels.cs" />
     <Compile Include="Models\PresupuestoConsultaModels.cs" />
     <Compile Include="Models\PresupuestoInicialModels.cs" />
     <Compile Include="Repositories\EstructuraClaveRepository.cs" />
     <Compile Include="Repositories\SicofinRepository.cs" />
+    <Compile Include="Services\Adecuaciones\AdecuacionCalculo.cs" />
+    <Compile Include="Services\Adecuaciones\AdecuacionKardex.cs" />
+    <Compile Include="Services\Adecuaciones\AdecuacionLote.cs" />
+    <Compile Include="Services\Adecuaciones\AdecuacionMotorService.cs" />
+    <Compile Include="Services\Adecuaciones\AdecuacionReporteExcel.cs" />
+    <Compile Include="Services\Adecuaciones\LectorAdecuacionPdf.cs" />
+    <Compile Include="Services\ArchivoMaestroService.cs" />
     <Compile Include="Services\ClavePresupuestalService.cs" />
     <Compile Include="Services\PresupuestoConsultaService.cs" />
     <Compile Include="Services\PresupuestoInicialService.cs" />
@@ -762,9 +788,10 @@
     <Content Include="bin\SIAP.dll.config" />
     <Content Include="obj\Debug\DesignTimeResolveAssemblyReferencesInput.cache" />
     <Content Include="obj\Debug\SIAP.csproj.AssemblyReference.cache" />
-    <Content Include="obj\Debug\SIAP.csproj.CoreCompileInputs.cache" />
     <Content Include="obj\Release\SIAP.csproj.AssemblyReference.cache" />
     <None Include="packages.config" />
+    <Content Include="Uploads\PresupuestoInicial\2026\20261113_124522_PRESUPUESTOINICIAL.xlsx" />
+    <Content Include="Uploads\PresupuestoInicial\2026\20261117_124556_PRESUPUESTOINICIAL.xlsx" />
     <None Include="Web.Debug.config">
       <DependentUpon>Web.config</DependentUpon>
     </None>
@@ -778,6 +805,7 @@
     <Folder Include="Uploads\excelpresupuestoinicial\" />
     <Folder Include="Uploads\Oficios\Adecuaciones\" />
     <Folder Include="Uploads\Oficios\Ministraciones\" />
+    <Folder Include="Uploads\PresupuestoInicial\pendientes\" />
   </ItemGroup>
   <PropertyGroup>
     <VisualStudioVersion Condition="'$(VisualStudioVersion)' == ''">10.0</VisualStudioVersion>

@@ -65,7 +65,20 @@ namespace SIAP
             }
             catch (Exception ex)
             {
-                Response.Write(ex.Message);
+                // Antes se escribía con Response.Write antes del HTML y no se veía: la página se quedaba igual sin aviso.
+                // Ahora se muestra en pantalla y queda completo en App_Data\Logs\login_errores.txt.
+                try
+                {
+                    string dir = Server.MapPath("~/App_Data/Logs/");
+                    System.IO.Directory.CreateDirectory(dir);
+                    System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "login_errores.txt"),
+                        DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " | IP " + Request.UserHostAddress + " | usuario '" + TxtUsuario.Text + "'" +
+                        " | identidad " + System.Security.Principal.WindowsIdentity.GetCurrent().Name + Environment.NewLine + ex + Environment.NewLine + Environment.NewLine);
+                }
+                catch { /* si no se puede escribir el archivo, al menos se muestra en pantalla */ }
+                string msg = System.Web.HttpUtility.JavaScriptStringEncode(ex.GetBaseException().Message);
+                ScriptManager.RegisterStartupScript(this, typeof(Page), "loginError",
+                    "Swal.fire({ title: 'No se pudo iniciar sesión', text: '" + msg + "', type: 'error' });", true);
             }
         }
     }

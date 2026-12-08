@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Web.Http;
 using SIAP.Models;
@@ -126,6 +126,55 @@ namespace SIAP.Controllers
         public IHttpActionResult GetEjercicios()
         {
             try { return Ok(new SIAP.Services.PresupuestoConsultaService().Ejercicios()); }
+            catch (Exception ex) { return InternalServerError(ex); }
+        }
+
+        // ---------------------------------------------------------------- Archivo maestro
+
+        /// <summary>Mismo permiso que la pantalla de presupuesto (VerPresupuesto) o rol Administrador.</summary>
+        private static bool PuedeVerPresupuesto()
+        {
+            var s = HttpContext.Current?.Session;
+            if (s == null || s["UsuarioId"] == null) return false;
+            if (s["UsuarioRol"] != null && s["UsuarioRol"].ToString() == "Administrador") return true;
+            return s["VerPresupuesto"] is bool && (bool)s["VerPresupuesto"];
+        }
+
+        /// <summary>Archivo maestro del ejercicio: cada clave con sus importes, segmentos principales y catálogos.</summary>
+        [HttpGet]
+        [Route("maestro")]
+        public IHttpActionResult GetMaestro(int anio)
+        {
+            if (!PuedeVerPresupuesto()) return Content(System.Net.HttpStatusCode.Forbidden, new { mensaje = "Su usuario no tiene permiso de presupuesto." });
+            try { return Ok(new SIAP.Services.ArchivoMaestroService().Datos(anio)); }
+            catch (Exception ex) { return InternalServerError(ex); }
+        }
+
+        /// <summary>Excel del archivo maestro con las claves que están en pantalla (Ids en el orden de la pantalla).</summary>
+        [HttpPost]
+        [Route("maestro/excel")]
+        public IHttpActionResult ExcelMaestro([FromBody] MaestroExcelRequest req)
+        {
+            if (!PuedeVerPresupuesto()) return Content(System.Net.HttpStatusCode.Forbidden, new { mensaje = "Su usuario no tiene permiso de presupuesto." });
+            try
+            {
+                if (req == null || req.Anio <= 0) return Content(System.Net.HttpStatusCode.BadRequest, new { mensaje = "Indique el ejercicio." });
+                var usuario = HttpContext.Current.Session["UsuarioNombre"] as string;
+                byte[] bytes = new SIAP.Services.ArchivoMaestroService().Excel(req, usuario);
+                try
+                {
+                    var uid = HttpContext.Current.Session["UsuarioId"];
+                    if (uid != null) new UsuarioRepository().RegistrarLog(Convert.ToInt32(uid), "Presupuesto", "ExcelArchivoMaestro",
+                        "Ejercicio " + req.Anio + ", " + (req.Ids == null || req.Ids.Count == 0 ? "todas las claves" : req.Ids.Count + " claves") +
+                        (string.IsNullOrWhiteSpace(req.Filtros) ? "" : " · " + req.Filtros));
+                }
+                catch { }
+                var resp = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.ByteArrayContent(bytes) };
+                resp.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+                resp.Content.Headers.ContentDisposition = new System.Net.Http.Headers.ContentDispositionHeaderValue("attachment")
+                { FileName = "ArchivoMaestro_" + req.Anio + "_" + DateTime.Now.ToString("yyyyMMdd_HHmm") + ".xlsx" };
+                return ResponseMessage(resp);
+            }
             catch (Exception ex) { return InternalServerError(ex); }
         }
 

@@ -1,4 +1,4 @@
-<%@ Page Language="C#" AutoEventWireup="true" CodeBehind="Menu.aspx.cs" Inherits="SIAP.Menu" %>
+﻿<%@ Page Language="C#" AutoEventWireup="true" CodeBehind="Menu.aspx.cs" Inherits="SIAP.Menu" %>
 
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="es">
@@ -210,6 +210,22 @@
                 </div>
                 <h5 class="font-weight-bolder">Presupuesto</h5>
                 <p class="text-sm text-muted mb-0">Matriz principal de presupuesto inicial y calendarizado.</p>
+              </div>
+            </div>
+          </a>
+        </div>
+        <% } %>
+
+        <% if (Session["VerPresupuesto"] != null && (bool)Session["VerPresupuesto"]) { %>
+        <div class="col-xl-4 col-md-6 mb-4">
+          <a href="ArchivoMaestro.aspx" class="module-link">
+            <div class="card module-card">
+              <div class="card-body">
+                <div class="module-icon-container gradient-dark shadow-dark">
+                  <i class="fa-solid fa-chart-pie"></i>
+                </div>
+                <h5 class="font-weight-bolder">Archivo maestro</h5>
+                <p class="text-sm text-muted mb-0">C&oacute;mo est&aacute;n los recursos por clave: tablero, gr&aacute;ficas y exportaci&oacute;n a Excel.</p>
               </div>
             </div>
           </a>

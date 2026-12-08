@@ -533,10 +533,48 @@ namespace SIAP.Services
             if (req.Aprobado <= 0) throw new ArgumentException("El monto aprobado debe ser mayor a 0.");
             decimal aprobado = Math.Round(req.Aprobado, 2, MidpointRounding.AwayFromZero);
 
-            var segs = _claves.Separar(clave, estructura);
+            using (var conn = DbConnectionFactory.GetSqlConnection())
+            {
+                conn.Open();
+                using (var tx = conn.BeginTransaction())
+                {
+                    try
+                    {
+                        List<SegmentoValor> segs;
+                        InsertarClave(conn, tx, clave, req.Anio, aprobado, out segs);
+                        tx.Commit();
+                        return segs;
+                    }
+                    catch
+                    {
+                        tx.Rollback();
+                        throw;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Da de alta una clave en presupuestocalendarizado y sus segmentos dentro de la transacción recibida.
+        /// El aprobado se deja en por liberar. Lo usan la captura manual (aprobado &gt; 0) y las
+        /// adecuaciones que reciben en una clave nueva (aprobado 0). Devuelve el Id.
+        /// </summary>
+        /// <param name="permitirCicloAnterior">Adecuaciones: acepta claves de ciclos anteriores (CP 2025 en 2026, recursos de
+        /// ejercicios anteriores). La captura manual exige el ciclo del ejercicio.</param>
+        public int InsertarClave(SqlConnection conn, SqlTransaction tx, string clave, int anio, decimal aprobado, out List<SegmentoValor> segs, bool permitirCicloAnterior = false)
+        {
+            clave = (clave ?? "").Trim().ToUpperInvariant();
+            var estructura = _estructuraRepo.ObtenerEstructura(anio);
+            if (estructura.Count == 0) throw new ArgumentException("No hay estructura de clave para " + anio + ".");
+            if (clave.Length != estructura[0].LongitudClave)
+                throw new ArgumentException("La clave " + clave + " tiene " + clave.Length + " caracteres; para " + anio + " deben ser " + estructura[0].LongitudClave + ".");
+            segs = _claves.Separar(clave, estructura);
             var cp = segs.FirstOrDefault(s => s.Abreviatura == "CP");
-            if (cp != null && cp.Valor != req.Anio.ToString())
-                throw new ArgumentException("El ciclo presupuestal de la clave es " + cp.Valor + " y se está capturando en " + req.Anio + ".");
+            int ciclo;
+            bool cicloValido = cp == null || cp.Valor == anio.ToString()
+                               || (permitirCicloAnterior && int.TryParse(cp.Valor, out ciclo) && ciclo < anio && ciclo >= anio - 10);
+            if (!cicloValido)
+                throw new ArgumentException("El ciclo presupuestal de la clave es " + cp.Valor + " y se está capturando en " + anio + ".");
             _claves.Resolver(segs, estructura);
 
             var columnasPresupuesto = _estructuraRepo.ColumnasDeTabla("presupuestocalendarizado");
@@ -548,56 +586,41 @@ namespace SIAP.Services
                     fks.Add(new KeyValuePair<string, int?>(colReal, sv.CatalogoId));
             }
 
-            using (var conn = DbConnectionFactory.GetSqlConnection())
+            int existe = conn.ExecuteScalar<int>(
+                "SELECT COUNT(*) FROM dbo.presupuestocalendarizado WITH (UPDLOCK, HOLDLOCK) WHERE ClavePresupuestal = @clave",
+                new { clave }, tx);
+            if (existe > 0) throw new ArgumentException("La clave " + clave + " ya existe en el presupuesto.");
+
+            var prm = new DynamicParameters();
+            prm.Add("clave", clave);
+            prm.Add("anio", anio);
+            prm.Add("aprobado", aprobado);
+            var cols = new StringBuilder();
+            var vals = new StringBuilder();
+            int n = 0;
+            foreach (var fk in fks)
             {
-                conn.Open();
-                using (var tx = conn.BeginTransaction())
-                {
-                    try
-                    {
-                        int existe = conn.ExecuteScalar<int>(
-                            "SELECT COUNT(*) FROM dbo.presupuestocalendarizado WITH (UPDLOCK, HOLDLOCK) WHERE ClavePresupuestal = @clave",
-                            new { clave }, tx);
-                        if (existe > 0) throw new ArgumentException("La clave ya existe en el presupuesto.");
-
-                        var prm = new DynamicParameters();
-                        prm.Add("clave", clave);
-                        prm.Add("anio", req.Anio);
-                        prm.Add("aprobado", aprobado);
-                        var cols = new StringBuilder();
-                        var vals = new StringBuilder();
-                        int n = 0;
-                        foreach (var fk in fks)
-                        {
-                            cols.Append(", [").Append(fk.Key).Append("]");
-                            vals.Append(", @fk").Append(n);
-                            prm.Add("fk" + n, fk.Value);
-                            n++;
-                        }
-                        int id = conn.QuerySingle<int>(@"
-                            INSERT INTO dbo.presupuestocalendarizado
-                                (ClavePresupuestal, Ejercicio, Aprobado, PorLiberar, Liberado,
-                                 Enero, Febrero, Marzo, Abril, Mayo, Junio, Julio, Agosto, Septiembre, Octubre, Noviembre, Diciembre,
-                                 Aumentos, Disminuciones, Ministrado, Devengado, Pagado" + cols + @")
-                            VALUES (@clave, @anio, @aprobado, @aprobado, 0,
-                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                    0, 0, 0, 0, 0" + vals + @");
-                            SELECT CAST(SCOPE_IDENTITY() AS INT);", prm, tx);
-
-                        conn.Execute(@"
-                            INSERT INTO dbo.presupuesto_segmentos (PresupuestoCalendarizadoId, Orden, Abreviatura, Valor, TablaCatalogo, CatalogoId)
-                            VALUES (@Pid, @Orden, @Abreviatura, @Valor, @TablaCatalogo, @CatalogoId)",
-                            segs.Select(s => new { Pid = id, s.Orden, s.Abreviatura, s.Valor, s.TablaCatalogo, s.CatalogoId }), tx);
-                        tx.Commit();
-                    }
-                    catch
-                    {
-                        tx.Rollback();
-                        throw;
-                    }
-                }
+                cols.Append(", [").Append(fk.Key).Append("]");
+                vals.Append(", @fk").Append(n);
+                prm.Add("fk" + n, fk.Value);
+                n++;
             }
-            return segs;
+            int id = conn.QuerySingle<int>(@"
+                INSERT INTO dbo.presupuestocalendarizado
+                    (ClavePresupuestal, Ejercicio, Aprobado, PorLiberar, Liberado,
+                     Enero, Febrero, Marzo, Abril, Mayo, Junio, Julio, Agosto, Septiembre, Octubre, Noviembre, Diciembre,
+                     Aumentos, Disminuciones, Ministrado, Devengado, Pagado" + cols + @")
+                VALUES (@clave, @anio, @aprobado, @aprobado, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0" + vals + @");
+                SELECT CAST(SCOPE_IDENTITY() AS INT);", prm, tx);
+
+            var lista = segs;
+            conn.Execute(@"
+                INSERT INTO dbo.presupuesto_segmentos (PresupuestoCalendarizadoId, Orden, Abreviatura, Valor, TablaCatalogo, CatalogoId)
+                VALUES (@Pid, @Orden, @Abreviatura, @Valor, @TablaCatalogo, @CatalogoId)",
+                lista.Select(s => new { Pid = id, s.Orden, s.Abreviatura, s.Valor, s.TablaCatalogo, s.CatalogoId }), tx);
+            return id;
         }
     }
 }
