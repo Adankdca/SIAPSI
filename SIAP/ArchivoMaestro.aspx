@@ -73,6 +73,9 @@
         table.maestro td.fuerte { font-weight: 700; color: var(--tinta); }
         table.maestro tfoot td { position: sticky; bottom: 0; background: #f6f1e7; font-weight: 700; border-top: 2px solid var(--dorado); color: var(--tinta); z-index: 1; }
         table.maestro tfoot td.clave { z-index: 2; background: #f6f1e7; }
+        table.maestro .min-mes { display: block; font-size: .62rem; color: #235B4E; font-weight: 600; }
+        table.maestro .min-mes.completo { color: #10312B; }
+        table.maestro .min-mes.completo::before { content: '✓ '; }
         table.maestro .oculta-mes { display: none; }
         table.maestro.con-meses .oculta-mes { display: table-cell; }
         .etq { display: inline-block; border-radius: .35rem; padding: 0 .35rem; font-size: .6rem; font-weight: 700; margin-left: .3rem; vertical-align: 1px; }
@@ -164,7 +167,7 @@
                 <div class="barra-tabla mb-2">
                     <div><p class="sec-titulo">Detalle por clave</p><span class="sec-sub" id="cuenta"></span></div>
                     <div class="d-flex flex-wrap gap-2 align-items-center">
-                        <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" id="verMeses" /><label class="form-check-label text-xs" for="verMeses">Ver meses</label></div>
+                        <div class="form-check form-switch mb-0" title="Cada mes muestra lo calendarizado y, debajo, lo ministrado"><input class="form-check-input" type="checkbox" id="verMeses" /><label class="form-check-label text-xs" for="verMeses">Ver meses (con lo ministrado)</label></div>
                         <select class="form-select form-select-sm" id="porPagina" style="width:auto;">
                             <option value="25">25 por página</option><option value="50" selected>50 por página</option><option value="100">100 por página</option><option value="0">Todas</option>
                         </select>
@@ -175,6 +178,7 @@
                 <div class="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-2">
                     <div class="leyenda-tabla">
                         <span><span class="neg">−1,234.00</span> importe negativo</span>
+                        <span><span style="color:#235B4E;font-weight:600;">min 1,234.00</span> ministrado del mes (con "Ver meses"; ✓ = todo lo del mes)</span>
                         <span><span class="etq nueva">NUEVA</span> clave creada por adecuación</span>
                         <span><span class="etq tram">POR RECIBIR</span> tiene adecuaciones en trámite</span>
                         <span>El total del pie es de las claves filtradas, no solo de la página.</span>
@@ -189,6 +193,6 @@
     <script src="assets/js/core/bootstrap.min.js"></script>
     <script src="assets/js/plugins/chartjs.min.js"></script>
     <script src="assets/js/SweetAlert2/plugins/sweetAlert2/sweetalert2.all.min.js"></script>
-    <script src="assets/js/ArchivoMaestro.js?v=1"></script>
+    <script src="assets/js/ArchivoMaestro.js?v=2"></script>
 </body>
 </html>

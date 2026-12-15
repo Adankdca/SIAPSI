@@ -18,7 +18,7 @@
     var COLS = [{ k: 'ClavePresupuestal', t: 'Clave presupuestal', txt: true }, { k: 'Aprobado', t: 'Aprobado' }, { k: 'Aumentos', t: 'Aumentos' },
         { k: 'Disminuciones', t: 'Disminuciones' }, { k: 'Modificado', t: 'Modificado', fuerte: true }, { k: 'PorLiberar', t: 'Por liberar' }, { k: 'Liberado', t: 'Liberado' }]
         .concat(MESES.map(function (m) { return { k: m, t: m, m: true, g: 'g-mes' }; }))
-        .concat([{ k: 'Ministrado', t: 'Ministrado', g: 'g-ejer' }, { k: 'Devengado', t: 'Devengado', g: 'g-ejer' }, { k: 'Pagado', t: 'Pagado', g: 'g-ejer' },
+        .concat([{ k: 'Ministrado', t: 'Ministrado', g: 'g-ejer' }, { k: 'PorMinistrar', t: 'Por ministrar', g: 'g-ejer' }, { k: 'Devengado', t: 'Devengado', g: 'g-ejer' }, { k: 'Pagado', t: 'Pagado', g: 'g-ejer' },
             { k: 'Disponibilidad', t: 'Disponibilidad', g: 'g-ejer', fuerte: true }, { k: 'Economias', t: 'Economías', g: 'g-ejer' }]);
 
     var datos = null, filtradas = [], orden = { k: 'ClavePresupuestal', dir: 1 }, pagina = 1, segGraf = 'UR', grafMeses = null, grafTop = null, tTexto = null;
@@ -69,6 +69,7 @@
                 f.Seg = f.Seg || {};
                 f._neg = MESES.some(function (m) { return n(f[m]) < -0.004; }) || n(f.PorLiberar) < -0.004;
                 f._nueva = n(f.Aprobado) === 0 && (n(f.Aumentos) !== 0 || n(f.Modificado) !== 0);
+                f.MinistradoMeses = f.MinistradoMeses || [];
                 f._cero = ['Aprobado', 'Modificado', 'Aumentos', 'Disminuciones', 'PorLiberar', 'Liberado', 'Ministrado', 'Devengado', 'Pagado', 'PorRecibir']
                     .every(function (k) { return Math.abs(n(f[k])) < 0.005; });
             });
@@ -187,6 +188,7 @@
         if (typeof Chart === 'undefined') return;
         var vals = MESES.map(function (m) { return suma(m); }), hoy = new Date(), mesAct = n(datos.Ejercicio) === hoy.getFullYear() ? hoy.getMonth() : -1;
         var acum = [], a = 0; vals.forEach(function (v) { a += v; acum.push(a); });
+        var minM = sumaMinMeses();
         var colores = vals.map(function (v, i) { return i === mesAct ? GUINDA : (i < mesAct ? '#b4697d' : GUINDA_CLARO); });
         var negativos = vals.filter(function (v) { return v < 0; }).length;
         $id('notaCal').innerHTML = 'Por liberar: <b>' + corto(suma('PorLiberar')) + '</b>' + (negativos ? ' · <span style="color:#b3122f;font-weight:700">' + negativos + ' mes(es) con total negativo</span>' : '');
@@ -194,7 +196,12 @@
         cfg.scales = { x: { grid: { display: false }, ticks: { color: TINTA2, font: { size: 10 } } }, y: ejeMoneda() };
         cfg.plugins.tooltip.callbacks = {
             title: function (it) { return MESES[it[0].dataIndex]; },
-            label: function (c) { return ['Calendarizado: ' + dinero(vals[c.dataIndex]), 'Acumulado a ' + MESES[c.dataIndex].toLowerCase() + ': ' + dinero(acum[c.dataIndex])]; }
+            label: function (c) {
+                var i = c.dataIndex;
+                return ['Calendarizado: ' + dinero(vals[i]), 'Acumulado a ' + MESES[i].toLowerCase() + ': ' + dinero(acum[i]),
+                        'Ministrado: ' + dinero(minM[i]) + (vals[i] > 0 ? ' (' + fmtPct(pct(minM[i], vals[i])) + ')' : ''),
+                        'Por ministrar: ' + dinero(vals[i] - minM[i])];
+            }
         };
         var data = { labels: MESES.map(function (m) { return m.substring(0, 3); }),
             datasets: [{ data: vals, backgroundColor: colores, hoverBackgroundColor: GUINDA, borderRadius: 4, borderSkipped: 'bottom', maxBarThickness: 34, categoryPercentage: .8, barPercentage: .9 }] };
@@ -247,10 +254,25 @@
         });
     }
 
-    function celda(c, v) {
+    function celda(c, v, minMeses) {
         var cls = 'num' + (c.m ? ' oculta-mes' : '') + (c.fuerte ? ' fuerte' : '');
         if (n(v) < -0.004) cls += ' neg'; else if (Math.abs(n(v)) < 0.005) cls += ' cero';
-        return '<td class="' + cls + '">' + (n(v) < 0 ? '−' + mx.format(-n(v)) : mx.format(n(v))) + '</td>';
+        var extra = '';
+        // En los meses, debajo de lo calendarizado va lo ministrado de ese mes
+        if (c.m && minMeses) {
+            var mi = n(minMeses[MESES.indexOf(c.k)]);
+            if (Math.abs(mi) >= 0.005) {
+                var completo = Math.abs(mi - n(v)) < 0.005;
+                extra = '<span class="min-mes' + (completo ? ' completo' : '') + '" title="Ministrado en ' + c.t.toLowerCase() + (completo ? ' (todo lo calendarizado)' : '') + '">min ' + mx.format(mi) + '</span>';
+            }
+        }
+        return '<td class="' + cls + '">' + (n(v) < 0 ? '−' + mx.format(-n(v)) : mx.format(n(v))) + extra + '</td>';
+    }
+    /** Suma por mes de lo ministrado de las claves filtradas. */
+    function sumaMinMeses() {
+        var t = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        filtradas.forEach(function (r) { (r.MinistradoMeses || []).forEach(function (v, i) { t[i] += n(v); }); });
+        return t;
     }
 
     function pintarTabla() {
@@ -272,11 +294,12 @@
                           (n(r.PorRecibir) ? '<span class="etq tram" title="Por recibir al registrar adecuaciones en trámite: ' + dinero(r.PorRecibir) + '">POR RECIBIR</span>' : '');
                 return '<tr><td class="clave mono"><a href="DetalleClave.aspx?clave=' + encodeURIComponent(r.ClavePresupuestal) + '" target="_blank" rel="opener" title="Ver el detalle de la clave">' +
                     esc(r.ClavePresupuestal) + '</a>' + etq + '</td>' +
-                    COLS.slice(1).map(function (c) { return celda(c, r[c.k]); }).join('') + '</tr>';
+                    COLS.slice(1).map(function (c) { return celda(c, r[c.k], r.MinistradoMeses); }).join('') + '</tr>';
             }).join('');
         }
         // Pie: totales de TODAS las claves filtradas
-        t.tFoot.innerHTML = '<tr><td class="clave">TOTAL · ' + filtradas.length + ' claves</td>' + COLS.slice(1).map(function (c) { return celda(c, suma(c.k)); }).join('') + '</tr>';
+        var minTot = sumaMinMeses();
+        t.tFoot.innerHTML = '<tr><td class="clave">TOTAL · ' + filtradas.length + ' claves</td>' + COLS.slice(1).map(function (c) { return celda(c, suma(c.k), minTot); }).join('') + '</tr>';
 
         $id('cuenta').textContent = filtradas.length === datos.Filas.length ? filtradas.length + ' claves'
             : filtradas.length + ' de ' + datos.Filas.length + ' claves (filtradas)';

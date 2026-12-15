@@ -689,9 +689,9 @@ namespace SIAP.Services.Adecuaciones
             if (res.Count == 0) return res;
             var ids = res.Values.Select(s => s.Id).ToList();
             var porId = res.Values.ToDictionary(s => s.Id);
-            foreach (var m in db.Query("SELECT PresupuestoCalendarizadoId AS Id, ClavePresupuestal, Mes, SUM(Importe_total) AS Importe FROM dbo.ministraciones " +
-                                       "WHERE (PresupuestoCalendarizadoId IN @ids OR ClavePresupuestal IN @lista) AND Anio = @ejercicio AND Estatus <> N'CANCELADA' " +
-                                       "GROUP BY PresupuestoCalendarizadoId, ClavePresupuestal, Mes", new { ids, lista, ejercicio }, tx))
+            // Lo ministrado por mes sale del detalle por clave de las ministraciones registradas (script 15)
+            foreach (var m in db.Query("SELECT PresupuestoCalendarizadoId AS Id, ClavePresupuestal, CAST(Mes AS INT) AS Mes, Ministrado AS Importe " +
+                                       "FROM dbo.vw_ministrado_clave_mes WHERE PresupuestoCalendarizadoId IN @ids AND Ejercicio = @ejercicio", new { ids, ejercicio }, tx))
             {
                 SaldoClave s = null;
                 if (m.Id != null) porId.TryGetValue((int)m.Id, out s);

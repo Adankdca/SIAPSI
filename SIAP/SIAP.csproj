@@ -207,6 +207,9 @@
   <ItemGroup>
     <Content Include="Adecuaciones.aspx" />
     <Content Include="ArchivoMaestro.aspx" />
+    <Content Include="assets\js\MinistracionesLista.js" />
+    <Content Include="assets\js\CapturaMinistracion.js" />
+    <Content Include="CapturaMinistracion.aspx" />
     <Content Include="assets\css\argon-dashboard.css" />
     <Content Include="assets\css\argon-dashboard.min.css" />
     <Content Include="assets\css\bootstrap.css" />
@@ -468,6 +471,10 @@
     <Compile Include="Repositories\SicofinRepository.cs" />
     <Compile Include="Services\Adecuaciones\AdecuacionCalculo.cs" />
     <Compile Include="Services\Adecuaciones\AdecuacionKardex.cs" />
+    <Compile Include="Controllers\MinistracionMotorController.cs" />
+    <Compile Include="Models\MinistracionModels.cs" />
+    <Compile Include="Services\Ministraciones\MinistracionMotorService.cs" />
+    <Compile Include="Services\Ministraciones\MinistracionCalculo.cs" />
     <Compile Include="Services\Adecuaciones\AdecuacionLote.cs" />
     <Compile Include="Services\Adecuaciones\AdecuacionMotorService.cs" />
     <Compile Include="Services\Adecuaciones\AdecuacionReporteExcel.cs" />

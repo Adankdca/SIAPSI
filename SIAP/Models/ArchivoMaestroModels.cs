@@ -32,6 +32,10 @@ namespace SIAP.Models
         public decimal Disponibilidad { get; set; }
         public decimal Economias { get; set; }
         public int Ejercicio { get; set; }
+        /// <summary>Liberado (calendarizado en meses) − ministrado: lo que falta de ministrar a la clave.</summary>
+        public decimal PorMinistrar { get; set; }
+        /// <summary>Lo ministrado en cada mes (0 = enero ... 11 = diciembre), de las ministraciones registradas.</summary>
+        public decimal[] MinistradoMeses { get; set; } = new decimal[12];
         /// <summary>Lo que llegará al registrar adecuaciones que están en trámite (todavía no se puede ministrar).</summary>
         public decimal PorRecibir { get; set; }
         /// <summary>Valores de los segmentos principales (UR, PP, PF, FF, MPIO, OG) para filtrar y agrupar.</summary>

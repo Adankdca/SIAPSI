@@ -270,13 +270,17 @@ namespace SIAP.Services
                 d.Modificado = d.Aprobado + d.Aumentos - d.Disminuciones;
                 d.MesActual = anio < DateTime.Today.Year ? 12 : anio > DateTime.Today.Year ? 1 : DateTime.Today.Month;
 
-                // Ministraciones de la clave en su ejercicio
+                // Ministraciones de la clave en su ejercicio: lo que recibió la clave en cada volante (detalle por clave, script 15).
+                // Las canceladas se muestran con su importe original; una cancelación parcial resta lo cancelado.
                 d.Ministraciones = db.Query<MinistracionClaveDto>(@"
-                    SELECT m.Id, m.Folio, m.Mes, ISNULL(m.Importe_total,0) AS Importe, ISNULL(m.Estatus, N'REGISTRADA') AS Estatus,
-                           m.Concepto, m.FechaCreacion AS Fecha
-                    FROM dbo.ministraciones m
-                    WHERE (m.PresupuestoCalendarizadoId = @id OR m.ClavePresupuestal = @clave) AND m.Anio = @anio
-                    ORDER BY m.Mes, m.FechaCreacion", new { id = f.Id, clave = f.ClavePresupuestal, anio }).ToList();
+                    SELECT m.Id, m.Folio, CAST(c.Mes AS INT) AS Mes,
+                           CASE WHEN m.EstatusId = 3 THEN c.Importe ELSE c.Importe - c.Cancelado END AS Importe,
+                           CASE WHEN m.EstatusId = 3 OR c.Cancelado = c.Importe THEN N'CANCELADA' ELSE N'REGISTRADA' END AS Estatus,
+                           ISNULL(m.TipoDescripcion, m.Concepto) AS Concepto, ISNULL(m.FechaRegistro, m.FechaCreacion) AS Fecha
+                    FROM dbo.ministracion_clave c
+                    JOIN dbo.ministracion m ON m.Id = c.MinistracionId
+                    WHERE c.PresupuestoCalendarizadoId = @id AND m.Ejercicio = @anio AND m.EstatusId IN (2, 3)
+                    ORDER BY c.Mes, m.Folio", new { id = f.Id, anio }).ToList();
                 var ministradoMes = d.Ministraciones
                     .Where(m => !string.Equals(m.Estatus, "CANCELADA", StringComparison.OrdinalIgnoreCase))
                     .GroupBy(m => m.Mes).ToDictionary(g => g.Key, g => g.Sum(m => m.Importe));
