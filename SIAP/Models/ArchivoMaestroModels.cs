@@ -27,8 +27,11 @@ namespace SIAP.Models
         public decimal Disminuciones { get; set; }
         public decimal Modificado { get; set; }
         public decimal Ministrado { get; set; }
+        /// <summary>Comprometido, devengado (gastos) y pagado: del módulo de gastos (vista vw_ejercido_clave_mes, script 16).</summary>
+        public decimal Comprometido { get; set; }
         public decimal Devengado { get; set; }
         public decimal Pagado { get; set; }
+        /// <summary>Ministrado − devengado (= ministrado − (cancelado + gastos), igual que en el detalle de la clave).</summary>
         public decimal Disponibilidad { get; set; }
         public decimal Economias { get; set; }
         public int Ejercicio { get; set; }

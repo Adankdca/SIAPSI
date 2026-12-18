@@ -22,6 +22,10 @@ namespace SIAP.Services.Ministraciones
     ///
     /// El tope del disponible del mes cubre los traspasos: si una clave cedió parte del mes con otro oficio,
     /// lo que queda del inicial ya es menos.
+    ///
+    /// Un renglón puede recibir de VARIOS oficios (p. ej. 202606-MM02859: SF/SUBE/0805 + SF/SUBE/1421).
+    /// Con varios oficios cada clave recibe una fila por oficio, en el orden de los oficios (el inicial primero,
+    /// luego por fecha), y entre todas no pasan de lo disponible del mes de la clave.
     /// </summary>
     public static class MinistracionCalculo
     {
@@ -132,21 +136,63 @@ namespace SIAP.Services.Ministraciones
         public static List<ClavePropuestaMinistracion> ClavesDeRenglon(IEnumerable<ClaveSaldoMinistracion> claves, EnlaceMinistracion renglon,
                                                                          int mes, FuenteMinistracion fuente, Dictionary<string, Tuple<int, int>> pos)
         {
+            return ClavesDeRenglon(claves, renglon, mes, new[] { fuente }, pos);
+        }
+
+        /// <summary>
+        /// Claves de un renglón con lo propuesto por cada oficio elegido (una fila por clave y oficio).
+        /// Lo de todos los oficios junto no pasa de lo disponible del mes de la clave.
+        /// </summary>
+        public static List<ClavePropuestaMinistracion> ClavesDeRenglon(IEnumerable<ClaveSaldoMinistracion> claves, EnlaceMinistracion renglon,
+                                                                         int mes, IList<FuenteMinistracion> fuentes, Dictionary<string, Tuple<int, int>> pos)
+        {
             var res = new List<ClavePropuestaMinistracion>();
             foreach (var c in claves)
             {
                 if (!Coincide(EnlaceDe(c.Clave, pos), renglon)) continue;
-                decimal asignado, minF, disp;
-                decimal p = Propuesto(c, mes, fuente, out asignado, out minF, out disp);
-                if (p <= 0 && asignado <= 0) continue;
-                res.Add(new ClavePropuestaMinistracion
+                decimal queda = c.Meses[mes] - c.Ministrado[mes];
+                foreach (var fuente in fuentes)
                 {
-                    PresupuestoCalendarizadoId = c.Id, Clave = c.Clave, Mes = mes,
-                    CalendarizadoMes = c.Meses[mes], AsignadoFuente = asignado, MinistradoFuente = minF,
-                    MinistradoMes = c.Ministrado[mes], DisponibleMes = disp, Propuesto = p, Importe = p
-                });
+                    decimal asignado, minF, disp;
+                    decimal p = Propuesto(c, mes, fuente, out asignado, out minF, out disp);
+                    if (p > queda) p = queda > 0 ? queda : 0m;
+                    if (p <= 0 && asignado <= 0) continue;
+                    queda -= p;
+                    res.Add(new ClavePropuestaMinistracion
+                    {
+                        PresupuestoCalendarizadoId = c.Id, Clave = c.Clave, Mes = mes,
+                        CalendarizadoMes = c.Meses[mes], AsignadoFuente = asignado, MinistradoFuente = minF,
+                        MinistradoMes = c.Ministrado[mes], DisponibleMes = disp, Propuesto = p, Importe = p,
+                        FuenteTipo = fuente.Tipo, CargaId = fuente.CargaId, OficioId = fuente.OficioId, NumOficio = fuente.NumOficio
+                    });
+                }
             }
             return res.OrderBy(x => x.Clave, StringComparer.Ordinal).ToList();
+        }
+
+        /// <summary>
+        /// Qué oficios juntos dan exactamente el importe del renglón (al centavo). Prueba todas las combinaciones
+        /// de hasta 12 oficios y devuelve las de menos oficios. Vacío = ninguna combinación cuadra.
+        /// </summary>
+        public static List<List<FuenteConRecurso>> CombinacionesQueCuadran(IList<FuenteConRecurso> fuentes, decimal importe)
+        {
+            var res = new List<List<FuenteConRecurso>>();
+            int n = fuentes.Count;
+            if (n == 0 || n > 12) return res;
+            long objetivo = (long)Math.Round(importe * 100m);
+            var cent = fuentes.Select(f => (long)Math.Round(f.Importe * 100m)).ToArray();
+            int mejor = int.MaxValue;
+            for (int mask = 1; mask < (1 << n); mask++)
+            {
+                int bits = 0; long suma = 0;
+                for (int i = 0; i < n; i++) if ((mask & (1 << i)) != 0) { bits++; suma += cent[i]; }
+                if (suma != objetivo || bits > mejor) continue;
+                if (bits < mejor) { mejor = bits; res.Clear(); }
+                var comb = new List<FuenteConRecurso>();
+                for (int i = 0; i < n; i++) if ((mask & (1 << i)) != 0) comb.Add(fuentes[i]);
+                res.Add(comb);
+            }
+            return res;
         }
 
         /// <summary>Por cada fuente (oficio), cuánto tendría disponible el renglón en el mes. Sirve para elegir el oficio.</summary>
@@ -183,8 +229,8 @@ namespace SIAP.Services.Ministraciones
                     err.Add(string.Format(Mx, "Renglón {0} ({1}): las claves suman {2:C2} y el volante dice {3:C2}; diferencia {4:C2}.",
                         r.Renglon, r.Enlace.Texto, s, r.Importe, r.Importe - s));
                 foreach (var c in r.Claves.Where(c => c.Importe > c.Propuesto))
-                    err.Add(string.Format(Mx, "La clave {0} recibe {1:C2}, pero solo tiene {2:C2} disponibles con este oficio en {3}.",
-                        c.Clave, c.Importe, c.Propuesto, NombreMes[c.Mes]));
+                    err.Add(string.Format(Mx, "La clave {0} recibe {1:C2}, pero solo tiene {2:C2} por ministrar con el oficio {3} en {4}.",
+                        c.Clave, c.Importe, c.Propuesto, string.IsNullOrEmpty(c.NumOficio) ? "elegido" : c.NumOficio, NombreMes[c.Mes]));
                 foreach (var c in r.Claves.Where(c => c.Importe < 0))
                     err.Add("La clave " + c.Clave + " tiene importe negativo.");
             }

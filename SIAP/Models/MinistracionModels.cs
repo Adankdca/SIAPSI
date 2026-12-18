@@ -40,6 +40,8 @@ namespace SIAP.Models
     public class FuenteMinistracion
     {
         public const string Inicial = "INICIAL", Adecuacion = "ADECUACION";
+        /// <summary>Solo en el encabezado de la ministración: las claves vienen de dos o más oficios.</summary>
+        public const string Varios = "VARIOS";
         public string Tipo { get; set; }
         public int? CargaId { get; set; }
         public int? OficioId { get; set; }
@@ -84,6 +86,16 @@ namespace SIAP.Models
         /// <summary>Lo que va a recibir (por omisión, lo propuesto).</summary>
         public decimal Importe { get; set; }
         public decimal Cancelado { get; set; }
+        /// <summary>Oficio con el que recibe esta clave (una ministración puede traer varios oficios).</summary>
+        public string FuenteTipo { get; set; }
+        public int? CargaId { get; set; }
+        public int? OficioId { get; set; }
+        public string NumOficio { get; set; }
+        /// <summary>I:carga · O:oficio (igual que FuenteMinistracion.Llave).</summary>
+        public string FuenteLlave
+        {
+            get { return FuenteTipo == FuenteMinistracion.Inicial ? "I:" + (CargaId ?? 0) : OficioId.HasValue ? "O:" + OficioId : ""; }
+        }
     }
 
     public class FuenteConRecurso
@@ -108,11 +120,18 @@ namespace SIAP.Models
         /// <summary>Por qué no cuadra (adecuaciones por registrar, ya ministrado, etc.).</summary>
         public List<DiagnosticoMinistracion> Diagnostico { get; set; } = new List<DiagnosticoMinistracion>();
         public List<FuenteConRecurso> Fuentes { get; set; } = new List<FuenteConRecurso>();
+        /// <summary>Rastreo del mes cuando no cuadra: por clave del enlace, de dónde sale lo que tiene el mes.</summary>
+        public List<RastreoClaveDto> Rastreo { get; set; } = new List<RastreoClaveDto>();
+        /// <summary>
+        /// Oficios (llaves I:/O:) con los que recibe este renglón. Si vienen al buscar, se usan esos;
+        /// si no, el oficio del encabezado, el acumulado o los que el sistema identifica (los que cuadran).
+        /// </summary>
+        public List<string> FuentesElegidas { get; set; } = new List<string>();
     }
 
     public class DiagnosticoMinistracion
     {
-        /// <summary>TRAMITE, FORMULACION, MINISTRADO, OTRA_FUENTE, DIGITO</summary>
+        /// <summary>DIFERENCIA, TRAMITE, FORMULACION, MINISTRADO, OTRA_FUENTE, COMBINACION, MOVIMIENTO (traspaso entre claves), SALE, ENTRA</summary>
         public string Tipo { get; set; }
         public string Mensaje { get; set; }
         public string Clave { get; set; }
@@ -136,10 +155,16 @@ namespace SIAP.Models
         public DateTime? FechaVolante { get; set; }
         public decimal Importe { get; set; }
         public string Concepto { get; set; }
+        /// <summary>
+        /// Al buscar: INICIAL/ADECUACION = usar ese oficio en todos los renglones; vacío = automático.
+        /// Al guardar queda INICIAL/ADECUACION si todo es de un oficio, o VARIOS (NumOficio trae la lista).
+        /// </summary>
         public string FuenteTipo { get; set; }
         public int? CargaId { get; set; }
         public int? OficioId { get; set; }
         public string NumOficio { get; set; }
+        /// <summary>Al buscar: traer en cada renglón el acumulado de todos los oficios con recurso en el mes.</summary>
+        public bool Acumulado { get; set; }
         public int EstatusId { get; set; }
         public string Estatus { get { return EstatusMinistracion.Nombre(EstatusId); } }
         public bool TieneVolante { get; set; }
@@ -215,5 +240,62 @@ namespace SIAP.Models
         public string Clave { get; set; }
         public string Descripcion { get; set; }
         public int Veces { get; set; }
+    }
+
+    /// <summary>Un renglón del analítico de ministraciones y claves (reporte tipo tabla dinámica).</summary>
+    public class AnaliticoMinistracionFila
+    {
+        /// <summary>TR-FTE-SFTE-RM-PF-DM-PROY, p. ej. 2-5-S-23-U093-00-1-B.</summary>
+        public string Enlace { get; set; }
+        /// <summary>Programa fondo (cat_programafondo por TR+FF+RA+PF).</summary>
+        public string Fondo { get; set; }
+        public int Mes { get; set; }
+        public string MesNombre { get; set; }
+        /// <summary>Oficio de autorización (presupuesto inicial o adecuación).</summary>
+        public string Oficio { get; set; }
+        public string FuenteTipo { get; set; }
+        /// <summary>Número de la adecuación (NumSolicitud) que dio el recurso; "(presupuesto inicial)" si viene del inicial.</summary>
+        public string Adecuacion { get; set; }
+        /// <summary>Folio de la orden de ministración; null = falta ministrar.</summary>
+        public string Orden { get; set; }
+        /// <summary>MM, MD o MV.</summary>
+        public string Tipo { get; set; }
+        public string Clave { get; set; }
+        public decimal Ministrado { get; set; }
+        public decimal PorMinistrar { get; set; }
+        public decimal Calendarizado { get; set; }
+    }
+
+    /// <summary>
+    /// Rastreo de una clave del enlace en el mes del volante:
+    ///   Inicial + movimientos de adecuaciones = Calendarizado;  Calendarizado − ya ministrado = Por ministrar.
+    /// </summary>
+    public class RastreoClaveDto
+    {
+        public int PresupuestoCalendarizadoId { get; set; }
+        public string Clave { get; set; }
+        public decimal Inicial { get; set; }
+        public List<RastreoMovimientoDto> Movimientos { get; set; } = new List<RastreoMovimientoDto>();
+        public decimal Calendarizado { get; set; }
+        public decimal YaMinistrado { get; set; }
+        /// <summary>Folios con los que ya se ministró el mes a esta clave.</summary>
+        public List<string> Folios { get; set; } = new List<string>();
+        public decimal PorMinistrar { get; set; }
+        /// <summary>Lo que recibe en este volante.</summary>
+        public decimal Recibe { get; set; }
+    }
+
+    public class RastreoMovimientoDto
+    {
+        public int AdecuacionId { get; set; }
+        public string NumSolicitud { get; set; }
+        public string TipoClave { get; set; }
+        public string NumOficio { get; set; }
+        public System.DateTime? Fecha { get; set; }
+        public decimal Importe { get; set; }
+        /// <summary>El oficio de esta adecuación está marcado en el renglón.</summary>
+        public bool OficioMarcado { get; set; }
+        /// <summary>A dónde fue o de dónde vino (las otras claves de la adecuación en el mes).</summary>
+        public string Contraparte { get; set; }
     }
 }

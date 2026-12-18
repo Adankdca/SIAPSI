@@ -1,7 +1,8 @@
 /* Detalle de una clave presupuestal.
    Todo sale de api/presupuesto/detalle-clave, que ya entrega los importes cuadrados:
      Modificado = Aprobado + Aumentos − Disminuciones
-     Modificado = Ministrado + Apartado + Disponible + Por liberar                      */
+     Modificado = Ministrado + Apartado + Por ministrar + Por liberar
+     Disponible (por mes) = Ministrado − (Cancelado + Gastos)                            */
 (function () {
     'use strict';
     var fmt = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
@@ -72,21 +73,25 @@
     }
 
     function pintarIndicadores(d) {
-        var mes = d.Meses[d.MesActual - 1] || { Disponible: 0, Calendarizado: 0, Ministrado: 0 };
+        var mes = d.Meses[d.MesActual - 1] || { Disponible: 0, Calendarizado: 0, Ministrado: 0, Cancelado: 0, Gasto: 0, PorMinistrar: 0 };
         $('#lblMesActual').text(MESES[d.MesActual - 1].toLowerCase());
         $('#kpiDisponibleMes').text(moneda(mes.Disponible));
-        $('#subDisponibleMes').text('Calendarizado ' + moneda(mes.Calendarizado) + ' − ministrado ' + moneda(mes.Ministrado) +
-            (d.Apartado > 0 ? '. Ojo: hay ' + moneda(d.Apartado) + ' apartados sin mes asignado.' : ''));
+        $('#subDisponibleMes').text('Ministrado ' + moneda(mes.Ministrado) + ' − (cancelado ' + moneda(mes.Cancelado) + ' + gastos ' + moneda(mes.Gasto) + ')' +
+            (mes.PorMinistrar ? '. Falta por ministrar ' + moneda(mes.PorMinistrar) + '.' : ''));
         $('#kpiDisponible').text(moneda(d.Disponible));
+        $('#subDisponible').text('Ministrado ' + moneda(d.Ministrado + d.Cancelado) + ' − (cancelado ' + moneda(d.Cancelado) + ' + gastos ' + moneda(d.Gasto) + ')');
         $('#kpiModificado').text(moneda(d.Modificado));
         $('#subModificado').text('Aprobado ' + moneda(d.Aprobado) + (d.Aumentos ? ' + aumentos ' + moneda(d.Aumentos) : '') + (d.Disminuciones ? ' − disminuciones ' + moneda(d.Disminuciones) : ''));
         $('#kpiPorLiberar').text(moneda(d.PorLiberar));
-        $('#lblDevengado').text(moneda(d.Devengado));
+        $('#lblGasto').text(moneda(d.Gasto));
+        $('#lblComprometido').text(moneda(d.Comprometido));
         $('#lblPagado').text(moneda(d.Pagado));
 
         var alertas = '';
-        if (d.Disponible < 0)
+        if (d.PorMinistrar < 0)
             alertas += '<div class="alert alert-danger text-white py-2"><i class="fa-solid fa-triangle-exclamation me-2"></i>Lo ministrado y apartado (' + moneda(d.Ministrado + d.Apartado) + ') supera lo liberado (' + moneda(d.Liberado) + ').</div>';
+        if (d.Disponible < 0)
+            alertas += '<div class="alert alert-danger text-white py-2"><i class="fa-solid fa-triangle-exclamation me-2"></i>Los gastos (' + moneda(d.Gasto) + ') superan lo ministrado (' + moneda(d.Ministrado) + ').</div>';
         if (d.PorLiberar < 0)
             alertas += '<div class="alert alert-danger text-white py-2"><i class="fa-solid fa-triangle-exclamation me-2"></i>Los meses calendarizados (' + moneda(d.Liberado) + ') suman más que el modificado (' + moneda(d.Modificado) + ').</div>';
         if (d.Apartado > 0)
@@ -106,7 +111,7 @@
         var partes = [
             ['c-min', 'Ministrado', Math.max(d.Ministrado, 0), '#lgMin', '#pcMin'],
             ['c-apa', 'Apartado', Math.max(d.Apartado, 0), '#lgApa', '#pcApa'],
-            ['c-dis', 'Disponible', Math.max(d.Disponible, 0), '#lgDis', '#pcDis'],
+            ['c-dis', 'Por ministrar', Math.max(d.PorMinistrar, 0), '#lgDis', '#pcDis'],
             ['c-lib', 'Por liberar', Math.max(d.PorLiberar, 0), '#lgLib', '#pcLib']
         ];
         var total = partes.reduce(function (a, x) { return a + x[2]; }, 0);
@@ -120,26 +125,35 @@
         $('#barraModificado').html(html || '<div style="width:100%" title="Sin importe"></div>');
     }
 
+    // Calendario: Disponible = Ministrado − (Cancelado + Gastos); Por ministrar = Calendarizado − ministrado neto
+    var COLS = ['Calendarizado', 'Ministrado', 'PorMinistrar', 'Cancelado', 'Gasto', 'Comprometido', 'Pagado', 'Disponible'];
     function pintarMeses(d) {
-        var tb = '', tc = 0, tm = 0, td = 0;
+        var tb = '', t = {};
+        COLS.forEach(function (k) { t[k] = 0; });
         $.each(d.Meses, function (_, m) {
-            tc += m.Calendarizado; tm += m.Ministrado; td += m.Disponible;
-            var avance = m.Calendarizado > 0 ? Math.min(100, pct(m.Ministrado, m.Calendarizado)) : 0;
-            var vacio = m.Calendarizado === 0 && m.Ministrado === 0;
+            COLS.forEach(function (k) { t[k] += m[k] || 0; });
+            var neto = m.Ministrado - m.Cancelado;
+            var avance = m.Calendarizado > 0 ? Math.max(0, Math.min(100, pct(neto, m.Calendarizado))) : 0;
+            var vacio = COLS.every(function (k) { return !m[k]; });
             tb += '<tr class="' + (m.EsMesActual ? 'actual' : '') + (vacio ? ' text-muted' : '') + '">' +
                   '<td>' + esc(m.Nombre) + (m.EsMesActual ? ' <span class="badge bg-gradient-success badge-est ms-1">mes en curso</span>' : '') + '</td>' +
-                  '<td class="num">' + moneda(m.Calendarizado) + '</td>' +
-                  '<td class="num">' + moneda(m.Ministrado) + '</td>' +
-                  '<td class="num' + (m.Disponible < 0 ? ' text-danger' : '') + '">' + moneda(m.Disponible) + '</td>' +
+                  COLS.map(function (k) {
+                      var v = m[k] || 0, cls = 'num' + (k === 'Disponible' ? ' col-disp' : '') + (v < 0 ? ' text-danger' : '') + (!v ? ' cero' : '');
+                      return '<td class="' + cls + '">' + moneda(v) + '</td>';
+                  }).join('') +
                   '<td><div class="mini" title="' + avance + ' % ministrado"><div style="width:' + avance + '%"></div></div></td></tr>';
         });
         $('#tblMeses tbody').html(tb);
-        $('#tblMeses tfoot').html('<tr class="font-weight-bold"><td>Total liberado</td><td class="num">' + moneda(tc) + '</td><td class="num">' + moneda(tm) + '</td><td class="num">' + moneda(td) + '</td><td></td></tr>' +
-            '<tr class="text-muted"><td>Por liberar (mes cero)</td><td class="num">' + moneda(d.PorLiberar) + '</td><td></td><td></td><td></td></tr>');
+        $('#tblMeses tfoot').html('<tr class="font-weight-bold"><td>Total liberado</td>' +
+            COLS.map(function (k) { return '<td class="num' + (k === 'Disponible' ? ' col-disp' : '') + (t[k] < 0 ? ' text-danger' : '') + '">' + moneda(t[k]) + '</td>'; }).join('') + '<td></td></tr>' +
+            '<tr class="text-muted"><td>Por liberar (mes cero)</td><td class="num">' + moneda(d.PorLiberar) + '</td>' + COLS.slice(1).map(function () { return '<td></td>'; }).join('') + '<td></td></tr>');
     }
 
     function pintarApartados(d) {
-        if (!d.Apartados || !d.Apartados.length) { $('#cardApartados').hide(); return; }
+        var hay = !!(d.Apartados && d.Apartados.length);
+        $('#colApartados').toggle(hay);
+        $('#colHistorialMin').toggleClass('col-lg-12', !hay).toggleClass('col-lg-6', hay);
+        if (!hay) { $('#cardApartados').hide(); return; }
         var h = '';
         $.each(d.Apartados, function (_, a) {
             var f = a.FechaApartado ? new Date(a.FechaApartado).toLocaleDateString('es-MX') : '';
@@ -155,7 +169,7 @@
         var tb = '';
         $.each(d.Ministraciones || [], function (_, m) {
             var cancelada = (m.Estatus || '').toUpperCase() === 'CANCELADA';
-            tb += '<tr' + (cancelada ? ' class="text-muted"' : '') + '><td>' + esc(m.Folio) + '</td><td>' + esc(MESES[m.Mes - 1] || m.Mes) + '</td>' +
+            tb += '<tr' + (cancelada ? ' class="text-muted"' : '') + '><td>' + esc(m.Folio) + (m.NumOficio ? '<div class="text-xs text-muted">' + esc(m.NumOficio) + '</div>' : '') + '</td><td>' + esc(MESES[m.Mes - 1] || m.Mes) + '</td>' +
                   '<td class="num"' + (cancelada ? ' style="text-decoration:line-through"' : '') + '>' + moneda(m.Importe) + '</td>' +
                   '<td><span class="badge badge-est ' + (cancelada ? 'bg-secondary' : 'bg-gradient-success') + '">' + esc(m.Estatus) + '</span></td></tr>';
         });

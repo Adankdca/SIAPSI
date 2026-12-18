@@ -195,6 +195,7 @@ namespace SIAP.Services.Adecuaciones
         private static string Etiqueta(AfectacionRegistro x)
         {
             if (x.Etapa == "APARTADO") return x.Estado == "REVERTIDO" ? "Salió (apartado, devuelto al cancelar)" : "Sale (apartado al pasar a trámite)";
+            if (x.Estado == "REVERTIDO") return "Entró (al registrar, devuelto al anular)";
             if (x.Estado == "PENDIENTE") return "Entra al registrar (por recibir)";
             if (x.Estado == "DESCARTADO") return "Iba a entrar (descartado al cancelar)";
             return "Entró (al registrar)";

@@ -184,8 +184,19 @@
                                         <label class="form-check-label">Ministraciones</label>
                                     </div>
                                     <div class="form-check">
+                                        <asp:CheckBox ID="chkVerCancelaciones" runat="server" CssClass="form-check-input" />
+                                        <label class="form-check-label">Cancelaciones de ministración</label>
+                                    </div>
+                                    <div class="form-check">
                                         <asp:CheckBox ID="chkVerCatalogos" runat="server" CssClass="form-check-input" />
                                         <label class="form-check-label">Catálogos</label>
+                                    </div>
+
+                                    <h6 class="mt-3">Facultades especiales</h6>
+                                    <div class="form-check">
+                                        <asp:CheckBox ID="chkCancelarAdecuaciones" runat="server" CssClass="form-check-input" />
+                                        <label class="form-check-label">Cancelar adecuaciones en trámite o registradas</label>
+                                        <small class="d-block text-muted">Solo si ninguna ministración tiene asignado su recurso. El Administrador siempre puede.</small>
                                     </div>
                                 </div>
                             </div>
@@ -217,6 +228,8 @@
             document.getElementById('<%= chkVerAdecuaciones.ClientID %>').checked = false;
             document.getElementById('<%= chkVerMinistraciones.ClientID %>').checked = false;
             document.getElementById('<%= chkVerCatalogos.ClientID %>').checked = false;
+            document.getElementById('<%= chkVerCancelaciones.ClientID %>').checked = false;
+            document.getElementById('<%= chkCancelarAdecuaciones.ClientID %>').checked = false;
 
             toggleAccesos();
             var myModal = new bootstrap.Modal(document.getElementById('modalUsuario'));

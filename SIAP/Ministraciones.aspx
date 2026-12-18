@@ -67,7 +67,7 @@
     <main class="main-content mt-4">
         <div class="container-fluid py-3">
             <div class="d-flex flex-wrap gap-2 mb-3">
-                <a href="CapturaMinistracion.aspx" class="btn btn-sm text-white mb-0" style="background:#9F2241;"><i class="fa-solid fa-plus me-1"></i>Nueva ministración (volante)</a>
+                <a href="CapturaMinistracion.aspx" class="btn btn-sm text-white mb-0" style="background:#9F2241;"><i class="fa-solid fa-plus me-1"></i>Nueva ministración (volante)</a> <% if ((Session["UsuarioRol"] != null && Session["UsuarioRol"].ToString() == "Administrador") || (Session["VerCancelaciones"] is bool && (bool)Session["VerCancelaciones"])) { %><a href="Cancelaciones.aspx" class="btn btn-sm btn-outline-danger mb-0 ms-1"><i class="fa-solid fa-ban me-1"></i>Cancelaciones de ministración</a><% } %>
             </div>
 
             <div class="row g-2 mb-3" id="kpis"></div>
@@ -112,6 +112,6 @@
     <script src="assets/js/core/popper.min.js"></script>
     <script src="assets/js/core/bootstrap.min.js"></script>
     <script src="assets/js/SweetAlert2/plugins/sweetAlert2/sweetalert2.all.min.js"></script>
-    <script src="assets/js/MinistracionesLista.js?v=1"></script>
+    <script src="assets/js/MinistracionesLista.js?v=3"></script>
 </body>
 </html>

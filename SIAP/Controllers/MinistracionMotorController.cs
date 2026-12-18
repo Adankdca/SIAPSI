@@ -43,12 +43,13 @@ namespace SIAP.Controllers
             return Content(HttpStatusCode.Forbidden, new { mensaje = "Su usuario no tiene permiso de ministraciones." });
         }
 
-        private static void Log(string accion, string detalle)
+        /// <param name="id">Id de la ministración: el movimiento queda en su historial.</param>
+        private static void Log(string accion, string detalle, int? id = null, string folio = null)
         {
             try
             {
                 var u = UsuarioId();
-                if (u.HasValue) new UsuarioRepository().RegistrarLog(u.Value, "Ministraciones", accion, detalle);
+                if (u.HasValue) new UsuarioRepository().RegistrarLog(u.Value, "Ministraciones", accion, detalle, id.HasValue ? "MINISTRACION" : null, id, folio);
             }
             catch { /* el log no debe detener la operación */ }
         }
@@ -104,7 +105,7 @@ namespace SIAP.Controllers
             return Ejecutar(() =>
             {
                 var r = _motor.Guardar(dto, false, UsuarioId());
-                Log("GuardarBorrador", "Folio " + r.Folio + " (Id " + r.Id + "), " + r.Importe.ToString("C2", MinistracionCalculo.Mx));
+                Log("GuardarBorrador", "Folio " + r.Folio + " (Id " + r.Id + "), " + r.Importe.ToString("C2", MinistracionCalculo.Mx), r.Id, r.Folio);
                 return r;
             });
         }
@@ -117,7 +118,7 @@ namespace SIAP.Controllers
             {
                 var r = _motor.Guardar(dto, true, UsuarioId());
                 Log("Registrar", "Folio " + r.Folio + " (Id " + r.Id + "), " + r.Importe.ToString("C2", MinistracionCalculo.Mx) + ", " +
-                    r.Renglones.Sum(x => x.Claves.Count) + " claves, oficio " + r.NumOficio);
+                    r.Renglones.Sum(x => x.Claves.Count) + " claves, oficio " + r.NumOficio, r.Id, r.Folio);
                 return r;
             });
         }
@@ -128,18 +129,20 @@ namespace SIAP.Controllers
             return Ejecutar(() =>
             {
                 var r = _motor.Registrar(id, UsuarioId());
-                Log("Registrar", "Folio " + r.Folio + " (Id " + id + "), " + r.Importe.ToString("C2", MinistracionCalculo.Mx));
+                Log("Registrar", "Folio " + r.Folio + " (Id " + id + "), " + r.Importe.ToString("C2", MinistracionCalculo.Mx), id, r.Folio);
                 return r;
             });
         }
 
+        // También por POST: en algunos IIS (WebDAV) el verbo DELETE da 405
         [HttpDelete, Route("{id:int}")]
+        [HttpPost, Route("{id:int}/eliminar")]
         public IHttpActionResult Eliminar(int id)
         {
             return Ejecutar(() =>
             {
                 _motor.EliminarBorrador(id);
-                Log("EliminarBorrador", "Id " + id);
+                Log("EliminarBorrador", "Id " + id, id);
                 return new { id };
             });
         }
@@ -153,7 +156,7 @@ namespace SIAP.Controllers
                 bool parcial = req != null && req.Claves != null && req.Claves.Any(c => c.Importe != 0);
                 Log(parcial ? "CancelarParcial" : "Cancelar", "Folio " + r.Folio + " (Id " + id + ")" +
                     (parcial ? ", " + req.Claves.Count(c => c.Importe != 0) + " clave(s), " + req.Claves.Sum(c => c.Importe).ToString("C2", MinistracionCalculo.Mx) : "") +
-                    ". Motivo: " + req.Motivo);
+                    ". Motivo: " + req.Motivo, id, r.Folio);
                 return r;
             });
         }
@@ -181,7 +184,7 @@ namespace SIAP.Controllers
                 Directory.CreateDirectory(fisica);
                 File.WriteAllBytes(Path.Combine(fisica, nombre), bytes);
                 _motor.GuardarVolante(id, carpeta.Substring(2) + nombre);
-                Log("SubirVolante", "Folio " + datos.Item3 + " (Id " + id + ")");
+                Log("SubirVolante", "Folio " + datos.Item3 + " (Id " + id + ")", id, datos.Item3);
                 return Ok(new { id, archivo = nombre });
             }
             catch (ArgumentException ex) { return Content(HttpStatusCode.BadRequest, new { mensaje = ex.Message }); }

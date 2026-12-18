@@ -231,16 +231,22 @@ namespace SIAP.Services
             }
         }
 
-        private class MinistradoMes
+        /// <summary>Una fila de vw_disponible_clave_mes (script 16).</summary>
+        private class DisponibleMes
         {
             public int Mes { get; set; }
-            public decimal Monto { get; set; }
+            public decimal Ministrado { get; set; }
+            public decimal Cancelado { get; set; }
+            public decimal Comprometido { get; set; }
+            public decimal Gasto { get; set; }
+            public decimal Pagado { get; set; }
+            public decimal Disponible { get; set; }
         }
 
         /// <summary>
         /// Todo lo que muestra la pantalla de detalle de una clave, ya calculado y cuadrado.
-        /// Lo ministrado se cuenta como en el módulo de Ministraciones: importe de las que no están CANCELADAS.
-        /// El apartado es el de los apartados activos (sin límite de días).
+        /// Por mes (vista vw_disponible_clave_mes): Disponible = Ministrado − (Cancelado + Gastos);
+        /// Por ministrar = Calendarizado − lo ministrado neto. El apartado es el de los apartados activos.
         /// </summary>
         public DetalleClaveDto DetalleClave(string clave)
         {
@@ -276,29 +282,41 @@ namespace SIAP.Services
                     SELECT m.Id, m.Folio, CAST(c.Mes AS INT) AS Mes,
                            CASE WHEN m.EstatusId = 3 THEN c.Importe ELSE c.Importe - c.Cancelado END AS Importe,
                            CASE WHEN m.EstatusId = 3 OR c.Cancelado = c.Importe THEN N'CANCELADA' ELSE N'REGISTRADA' END AS Estatus,
-                           ISNULL(m.TipoDescripcion, m.Concepto) AS Concepto, ISNULL(m.FechaRegistro, m.FechaCreacion) AS Fecha
+                           c.NumOficio, ISNULL(m.TipoDescripcion, m.Concepto) AS Concepto, ISNULL(m.FechaRegistro, m.FechaCreacion) AS Fecha
                     FROM dbo.ministracion_clave c
                     JOIN dbo.ministracion m ON m.Id = c.MinistracionId
                     WHERE c.PresupuestoCalendarizadoId = @id AND m.Ejercicio = @anio AND m.EstatusId IN (2, 3)
                     ORDER BY c.Mes, m.Folio", new { id = f.Id, anio }).ToList();
-                var ministradoMes = d.Ministraciones
-                    .Where(m => !string.Equals(m.Estatus, "CANCELADA", StringComparison.OrdinalIgnoreCase))
-                    .GroupBy(m => m.Mes).ToDictionary(g => g.Key, g => g.Sum(m => m.Importe));
+                // Ministrado (bruto), cancelado, gastos y disponible de cada mes
+                var porMes = db.Query<DisponibleMes>(@"
+                    SELECT CAST(Mes AS INT) AS Mes, ISNULL(Ministrado, 0) AS Ministrado, ISNULL(Cancelado, 0) AS Cancelado,
+                           ISNULL(Comprometido, 0) AS Comprometido, ISNULL(Gasto, 0) AS Gasto, ISNULL(Pagado, 0) AS Pagado, ISNULL(Disponible, 0) AS Disponible
+                    FROM dbo.vw_disponible_clave_mes
+                    WHERE PresupuestoCalendarizadoId = @id AND Ejercicio = @anio", new { id = f.Id, anio })
+                    .GroupBy(x => x.Mes).ToDictionary(g => g.Key, g => g.First());
 
                 var cal = f.Meses();
                 for (int i = 0; i < 12; i++)
                 {
-                    decimal min;
-                    ministradoMes.TryGetValue(i + 1, out min);
+                    DisponibleMes x;
+                    if (!porMes.TryGetValue(i + 1, out x)) x = new DisponibleMes { Mes = i + 1 };
                     d.Meses.Add(new MesClaveDto
                     {
-                        Mes = i + 1, Nombre = NombresMes[i], Calendarizado = cal[i], Ministrado = min,
-                        Disponible = cal[i] - min, EsMesActual = i + 1 == d.MesActual
+                        Mes = i + 1, Nombre = NombresMes[i], Calendarizado = cal[i],
+                        Ministrado = x.Ministrado, Cancelado = x.Cancelado, PorMinistrar = cal[i] - (x.Ministrado - x.Cancelado),
+                        Gasto = x.Gasto, Comprometido = x.Comprometido, Pagado = x.Pagado,
+                        Disponible = x.Ministrado - (x.Cancelado + x.Gasto),
+                        EsMesActual = i + 1 == d.MesActual
                     });
                 }
                 d.Liberado = cal.Sum();
                 d.PorLiberar = d.Modificado - d.Liberado;
-                d.Ministrado = d.Meses.Sum(m => m.Ministrado);
+                d.Cancelado = d.Meses.Sum(m => m.Cancelado);
+                d.Ministrado = d.Meses.Sum(m => m.Ministrado) - d.Cancelado;
+                d.Gasto = d.Meses.Sum(m => m.Gasto);
+                d.Comprometido = d.Meses.Sum(m => m.Comprometido);
+                d.Pagado = d.Meses.Sum(m => m.Pagado);
+                d.Disponible = d.Meses.Sum(m => m.Disponible);
 
                 d.Apartados = db.Query<ApartadoClaveDto>(@"
                     SELECT Id, ISNULL(Monto,0) AS Monto, Oficio, Motivo, FechaApartado
@@ -306,7 +324,7 @@ namespace SIAP.Services
                     WHERE ClavePresupuestal = @clave AND ISNULL(Activo, 1) = 1
                     ORDER BY FechaApartado DESC", new { clave = f.ClavePresupuestal }).ToList();
                 d.Apartado = d.Apartados.Sum(a => a.Monto);
-                d.Disponible = d.Liberado - d.Ministrado - d.Apartado;
+                d.PorMinistrar = d.Liberado - d.Ministrado - d.Apartado;
 
                 // Segmentos de la clave y otras claves del mismo proyecto (mismos segmentos de UR a PT)
                 var estructura = _estructuraRepo.ObtenerEstructura(anio);

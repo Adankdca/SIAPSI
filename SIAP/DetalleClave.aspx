@@ -60,6 +60,9 @@
         .c-lib { background: #A7AAAD; border-color: #A7AAAD !important; }
         #tblMeses td, #tblMeses th { font-size: .8rem; vertical-align: middle; }
         #tblMeses tr.actual td { background: #eef6f3; font-weight: 700; }
+        #tblMeses td.cero { color: #b8bcc4; }
+        #tblMeses .col-disp { background: #f6f1e7; font-weight: 700; }
+        #tblMeses tr.actual td.col-disp { background: #e3efe9; }
         .mini { height: 8px; border-radius: 4px; background: #eef0f2; overflow: hidden; min-width: 90px; }
         .mini > div { height: 100%; background: #9F2241; }
         .tabla-chica td, .tabla-chica th { font-size: .78rem; vertical-align: middle; }
@@ -124,14 +127,14 @@
                     <div class="glass-card kpi principal">
                         <div class="etq">Disponible en <span id="lblMesActual">—</span></div>
                         <div class="valor" id="kpiDisponibleMes">$0.00</div>
-                        <div class="sub" id="subDisponibleMes">Calendarizado del mes menos lo ministrado</div>
+                        <div class="sub" id="subDisponibleMes">Ministrado del mes − (cancelado + gastos)</div>
                     </div>
                 </div>
                 <div class="col-xl-3 col-md-6">
                     <div class="glass-card kpi">
-                        <div class="etq">Disponible liberado (todo el año)</div>
+                        <div class="etq">Disponible (todo el año)</div>
                         <div class="valor" id="kpiDisponible">$0.00</div>
-                        <div class="sub">Liberado − ministrado − apartado</div>
+                        <div class="sub" id="subDisponible">Ministrado − (cancelado + gastos)</div>
                     </div>
                 </div>
                 <div class="col-xl-3 col-md-6">
@@ -160,35 +163,42 @@
                 <div class="leyenda">
                     <div class="item c-min" style="background:none;"><b>Ministrado</b><span id="lgMin">$0.00</span><small id="pcMin">0 %</small></div>
                     <div class="item c-apa" style="background:none;"><b>Apartado (adecuación en trámite)</b><span id="lgApa">$0.00</span><small id="pcApa">0 %</small></div>
-                    <div class="item c-dis" style="background:none;"><b>Disponible</b><span id="lgDis">$0.00</span><small id="pcDis">0 %</small></div>
+                    <div class="item c-dis" style="background:none;"><b>Por ministrar</b><span id="lgDis">$0.00</span><small id="pcDis">0 %</small></div>
                     <div class="item c-lib" style="background:none;"><b>Por liberar</b><span id="lgLib">$0.00</span><small id="pcLib">0 %</small></div>
                 </div>
                 <div class="text-xs text-muted mt-3">
-                    Ejercido: devengado <b id="lblDevengado">$0.00</b> · pagado <b id="lblPagado">$0.00</b>
-                    <span class="ms-1">(se registran con el módulo de pagos).</span>
+                    Gastos <b id="lblGasto">$0.00</b> · comprometido <b id="lblComprometido">$0.00</b> · pagado <b id="lblPagado">$0.00</b>
+                    <span class="ms-1">(se registran con el módulo de gastos).</span>
                 </div>
             </div>
 
             <!-- 4. Calendario por mes -->
-            <div class="row g-3 mb-4">
-                <div class="col-lg-7">
-                    <div class="glass-card p-3 h-100">
-                        <h6 class="sec-titulo mb-2">Calendario por mes</h6>
-                        <div class="table-responsive">
-                            <table class="table table-sm mb-0" id="tblMeses">
-                                <thead><tr><th>Mes</th><th class="num">Calendarizado</th><th class="num">Ministrado</th><th class="num">Disponible</th><th>Avance</th></tr></thead>
-                                <tbody></tbody>
-                                <tfoot></tfoot>
-                            </table>
-                        </div>
-                        <div class="text-xs text-muted mt-2">Los apartados todavía no se registran por mes; se descuentan del disponible del año.</div>
-                    </div>
+            <div class="glass-card p-3 mb-4">
+                <h6 class="sec-titulo mb-2">Calendario por mes</h6>
+                <div class="table-responsive">
+                    <table class="table table-sm mb-0" id="tblMeses">
+                        <thead><tr><th>Mes</th><th class="num">Calendarizado</th><th class="num">Ministrado</th><th class="num" title="Calendarizado − lo ministrado neto">Por ministrar</th>
+                            <th class="num">Cancelado</th><th class="num">Gastos</th><th class="num">Comprometido</th><th class="num">Pagado</th>
+                            <th class="num col-disp" title="Ministrado − (cancelado + gastos)">Disponible</th><th>Avance</th></tr></thead>
+                        <tbody></tbody>
+                        <tfoot></tfoot>
+                    </table>
                 </div>
-                <div class="col-lg-5">
+                <div class="text-xs text-muted mt-2">
+                    <b>Disponible = Ministrado − (Cancelado + Gastos)</b>: lo que se tiene para gastar de lo que ya llegó.
+                    <b>Por ministrar</b> = Calendarizado − lo ministrado neto: lo que falta que llegue.
+                    Comprometido y pagado son informativos. Gastos, comprometido y pagado salen del módulo de gastos (por ahora en cero).
+                    Los apartados todavía no se registran por mes.
+                </div>
+            </div>
+            <div class="row g-3 mb-4">
+                <div class="col-lg-6 order-lg-2" id="colApartados" style="display:none;">
                     <div class="glass-card p-3 mb-3" id="cardApartados" style="display:none;">
                         <h6 class="sec-titulo mb-2"><i class="fa-solid fa-hourglass-half me-2" style="color:#E39B23;"></i>Apartados activos</h6>
                         <div id="listaApartados"></div>
                     </div>
+                </div>
+                <div class="col-lg-12 order-lg-1" id="colHistorialMin">
                     <div class="glass-card p-3">
                         <h6 class="sec-titulo mb-2">Historial de ministraciones</h6>
                         <div class="table-responsive">
@@ -244,6 +254,6 @@
 
     <script src="assets/js/core/popper.min.js"></script>
     <script src="assets/js/core/bootstrap.min.js"></script>
-    <script src="assets/js/DetalleClave.js?v=2"></script>
+    <script src="assets/js/DetalleClave.js?v=3"></script>
 </body>
 </html>

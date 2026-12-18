@@ -15,11 +15,14 @@
     var GUINDA = '#9F2241', GUINDA_CLARO = '#d9a3b1', TINTA = '#1f2a2e', TINTA2 = '#5f6b70', REJILLA = '#efece6';
 
     // Columnas de la tabla: k = campo, t = título, g = grupo (para color del encabezado), m = es mes
-    var COLS = [{ k: 'ClavePresupuestal', t: 'Clave presupuestal', txt: true }, { k: 'Aprobado', t: 'Aprobado' }, { k: 'Aumentos', t: 'Aumentos' },
-        { k: 'Disminuciones', t: 'Disminuciones' }, { k: 'Modificado', t: 'Modificado', fuerte: true }, { k: 'PorLiberar', t: 'Por liberar' }, { k: 'Liberado', t: 'Liberado' }]
+    // Orden: Aprobado, Modificado, Aumentos, Disminuciones, Por liberar, Liberado, (meses), Ministrado, Por ministrar,
+    //        Comprometido, Devengado, Pagado, Disponibilidad, Economías
+    var COLS = [{ k: 'ClavePresupuestal', t: 'Clave presupuestal', txt: true }, { k: 'Aprobado', t: 'Aprobado' }, { k: 'Modificado', t: 'Modificado', fuerte: true },
+        { k: 'Aumentos', t: 'Aumentos' }, { k: 'Disminuciones', t: 'Disminuciones' }, { k: 'PorLiberar', t: 'Por liberar' }, { k: 'Liberado', t: 'Liberado' }]
         .concat(MESES.map(function (m) { return { k: m, t: m, m: true, g: 'g-mes' }; }))
-        .concat([{ k: 'Ministrado', t: 'Ministrado', g: 'g-ejer' }, { k: 'PorMinistrar', t: 'Por ministrar', g: 'g-ejer' }, { k: 'Devengado', t: 'Devengado', g: 'g-ejer' }, { k: 'Pagado', t: 'Pagado', g: 'g-ejer' },
-            { k: 'Disponibilidad', t: 'Disponibilidad', g: 'g-ejer', fuerte: true }, { k: 'Economias', t: 'Economías', g: 'g-ejer' }]);
+        .concat([{ k: 'Ministrado', t: 'Ministrado', g: 'g-ejer' }, { k: 'PorMinistrar', t: 'Por ministrar', g: 'g-ejer' }, { k: 'Comprometido', t: 'Comprometido', g: 'g-ejer' },
+            { k: 'Devengado', t: 'Devengado', g: 'g-ejer' }, { k: 'Pagado', t: 'Pagado', g: 'g-ejer' },
+            { k: 'Disponibilidad', t: 'Disponibilidad', g: 'g-ejer', fuerte: true, tip: 'Ministrado − devengado' }, { k: 'Economias', t: 'Economías', g: 'g-ejer' }]);
 
     var datos = null, filtradas = [], orden = { k: 'ClavePresupuestal', dir: 1 }, pagina = 1, segGraf = 'UR', grafMeses = null, grafTop = null, tTexto = null;
 
@@ -70,7 +73,7 @@
                 f._neg = MESES.some(function (m) { return n(f[m]) < -0.004; }) || n(f.PorLiberar) < -0.004;
                 f._nueva = n(f.Aprobado) === 0 && (n(f.Aumentos) !== 0 || n(f.Modificado) !== 0);
                 f.MinistradoMeses = f.MinistradoMeses || [];
-                f._cero = ['Aprobado', 'Modificado', 'Aumentos', 'Disminuciones', 'PorLiberar', 'Liberado', 'Ministrado', 'Devengado', 'Pagado', 'PorRecibir']
+                f._cero = ['Aprobado', 'Modificado', 'Aumentos', 'Disminuciones', 'PorLiberar', 'Liberado', 'Ministrado', 'Comprometido', 'Devengado', 'Pagado', 'PorRecibir']
                     .every(function (k) { return Math.abs(n(f[k])) < 0.005; });
             });
             var c = new Date(d.FechaCorte);
@@ -145,7 +148,7 @@
     // ------------------------------------------------------------------ indicadores
     function pintarKpis() {
         var T = {};
-        ['Aprobado', 'Aumentos', 'Disminuciones', 'Modificado', 'PorLiberar', 'Liberado', 'Ministrado', 'Devengado', 'Pagado', 'Disponibilidad', 'Economias', 'PorRecibir']
+        ['Aprobado', 'Aumentos', 'Disminuciones', 'Modificado', 'PorLiberar', 'Liberado', 'Ministrado', 'Comprometido', 'Devengado', 'Pagado', 'Disponibilidad', 'Economias', 'PorRecibir']
             .forEach(function (k) { T[k] = suma(k); });
         var porMinistrar = T.Liberado - T.Ministrado;
         function kpi(col, acento, et, val, det, medidor, extra) {
@@ -161,10 +164,11 @@
             'Aprobado ' + corto(T.Aprobado) + ' · <span class="mas">+' + corto(T.Aumentos) + '</span> · <span class="menos">−' + corto(T.Disminuciones) + '</span>', null, 'hero');
         h += kpi('col-6 col-md-3 col-xl', '#235B4E', 'Liberado', T.Liberado, 'Por liberar ' + corto(T.PorLiberar), pct(T.Liberado, T.Modificado));
         h += kpi('col-6 col-md-3 col-xl', '#235B4E', 'Ministrado', T.Ministrado, 'Del liberado · por ministrar ' + corto(porMinistrar), pct(T.Ministrado, T.Liberado));
+        h += kpi('col-6 col-md-3 col-xl', '#BC955C', 'Comprometido', T.Comprometido, 'Del modificado', pct(T.Comprometido, T.Modificado));
         h += kpi('col-6 col-md-3 col-xl', '#BC955C', 'Devengado', T.Devengado, 'Del modificado', pct(T.Devengado, T.Modificado));
         h += kpi('col-6 col-md-3 col-xl', '#BC955C', 'Pagado', T.Pagado, 'Del devengado', pct(T.Pagado, T.Devengado));
         h += kpi('col-6 col-md-6 col-xl', '#621132', 'Disponibilidad', T.Disponibilidad,
-            'Economías ' + corto(T.Economias) + (T.PorRecibir ? ' · por recibir ' + corto(T.PorRecibir) : ''), null);
+            'Ministrado − devengado · economías ' + corto(T.Economias) + (T.PorRecibir ? ' · por recibir ' + corto(T.PorRecibir) : ''), null);
         $id('kpis').innerHTML = h;
         if (datos.AdecuacionesEnTramite > 0 && T.PorRecibir) {
             $id('kpis').lastElementChild.querySelector('.kpi').title = datos.AdecuacionesEnTramite + ' adecuación(es) en trámite: lo por recibir se suma al registrarlas.';
@@ -280,7 +284,7 @@
         t.classList.toggle('con-meses', $id('verMeses').checked);
         t.tHead.innerHTML = '<tr>' + COLS.map(function (c) {
             var fl = orden.k === c.k ? '<span class="flecha">' + (orden.dir > 0 ? '▲' : '▼') + '</span>' : '';
-            return '<th data-k="' + c.k + '" class="' + (c.txt ? 'clave' : 'num') + (c.m ? ' oculta-mes' : '') + (c.g ? ' ' + c.g : '') + '" title="Ordenar por ' + c.t + '">' + c.t + fl + '</th>';
+            return '<th data-k="' + c.k + '" class="' + (c.txt ? 'clave' : 'num') + (c.m ? ' oculta-mes' : '') + (c.g ? ' ' + c.g : '') + '" title="' + (c.tip ? c.tip + ' · ' : '') + 'Ordenar por ' + c.t + '">' + c.t + fl + '</th>';
         }).join('') + '</tr>';
 
         var pp = parseInt($id('porPagina').value, 10), paginas = pp ? Math.max(1, Math.ceil(filtradas.length / pp)) : 1;

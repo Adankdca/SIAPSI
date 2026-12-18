@@ -140,6 +140,7 @@ namespace SIAP.Services.Adecuaciones
                                 new { id = dto.OficioId, e = dto.Ejercicio }, tx);
                             if (numOficio == null) throw new ArgumentException("El oficio seleccionado no existe en el ejercicio " + dto.Ejercicio + ".");
                         }
+                        ResolverCancelacion(db, tx, dto);
                         if (dto.NumSolicitud != null &&
                             db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.adecuaciones WITH (UPDLOCK, HOLDLOCK) WHERE Ejercicio = @Ejercicio AND NumSolicitud = @NumSolicitud AND Id <> @Id", dto, tx) > 0)
                             throw new ArgumentException("La solicitud " + dto.NumSolicitud + " ya está capturada.");
@@ -152,21 +153,21 @@ namespace SIAP.Services.Adecuaciones
                             if (actual.TipoId != null && (int)actual.TipoId != tipoId) throw new ArgumentException("El tipo de adecuación ya no se puede cambiar.");
                             db.Execute(@"
                                 UPDATE dbo.adecuaciones SET OficioId = @OficioId, NumOficio = ISNULL(@numOficio, N''), NumSolicitud = @NumSolicitud, FechaSolicitud = @Fecha,
-                                       MontoTotal = @Total, Concepto = @Concepto, Asunto = LEFT(@Concepto, 255), FechaModificacion = SYSDATETIME()
+                                       MontoTotal = @Total, Concepto = @Concepto, Asunto = LEFT(@Concepto, 255), FechaModificacion = SYSDATETIME(), CancelacionId = @CancelacionId
                                 WHERE Id = @Id;
                                 DELETE FROM dbo.adecuacionmovimientos WHERE AdecuacionId = @Id;",
-                                new { dto.Id, dto.OficioId, numOficio, dto.NumSolicitud, dto.Fecha, dto.Total, dto.Concepto }, tx);
+                                new { dto.Id, dto.OficioId, numOficio, dto.NumSolicitud, dto.Fecha, dto.Total, dto.Concepto, dto.CancelacionId }, tx);
                         }
                         else
                         {
                             dto.Id = db.QuerySingle<int>(@"
                                 INSERT INTO dbo.adecuaciones (NumOficio, NumSolicitud, Asunto, TipoAdecuacion, FechaSolicitud, MontoTotal, Estatus,
-                                                              OficioId, Ejercicio, TipoId, EstatusId, Origen, Concepto, ArchivoPdf, UsuarioId)
+                                                              OficioId, Ejercicio, TipoId, EstatusId, Origen, Concepto, ArchivoPdf, UsuarioId, CancelacionId)
                                 VALUES (ISNULL(@numOficio, N''), @NumSolicitud, LEFT(@Concepto, 255), @TipoClave, @Fecha, @Total, N'EN FORMULACION',
-                                        @OficioId, @Ejercicio, @tipoId, 1, @origen, @Concepto, @ArchivoPdf, @usuarioId);
+                                        @OficioId, @Ejercicio, @tipoId, 1, @origen, @Concepto, @ArchivoPdf, @usuarioId, @CancelacionId);
                                 SELECT CAST(SCOPE_IDENTITY() AS INT);",
                                 new { numOficio, dto.NumSolicitud, dto.Concepto, dto.TipoClave, dto.Fecha, dto.Total, dto.OficioId, dto.Ejercicio, tipoId,
-                                      origen = string.IsNullOrWhiteSpace(dto.Origen) ? "MANUAL" : dto.Origen.ToUpperInvariant(), dto.ArchivoPdf, usuarioId }, tx);
+                                      origen = string.IsNullOrWhiteSpace(dto.Origen) ? "MANUAL" : dto.Origen.ToUpperInvariant(), dto.ArchivoPdf, usuarioId, dto.CancelacionId }, tx);
                         }
 
                         // Valida estructura (los saldos se revisan al pasar a trámite) y guarda los movimientos
@@ -285,15 +286,29 @@ namespace SIAP.Services.Adecuaciones
             });
         }
 
-        public ResultadoAdecuacion Cancelar(int id, string motivo, int? usuarioId)
+        /// <summary>
+        /// Cancela la adecuación. En formulación la cancela cualquiera con permiso de adecuaciones; en trámite o registrada
+        /// solo el Administrador o un usuario con la facultad "Cancelar adecuaciones" (<paramref name="puedeAutorizadas"/>),
+        /// y siempre que ninguna ministración (borrador o registrada) tenga asignado recurso de lo que la adecuación dio.
+        /// Una registrada se anula: se devuelve a cada clave lo que se le quitó o se le dio.
+        /// </summary>
+        public ResultadoAdecuacion Cancelar(int id, string motivo, int? usuarioId, bool puedeAutorizadas = false)
         {
             if (string.IsNullOrWhiteSpace(motivo)) throw new ArgumentException("Capture el motivo de la cancelación.");
+            int previo;
+            using (var db = DbConnectionFactory.GetSqlConnection()) { db.Open(); previo = EstatusDe(db, null, id); }
+            if (previo == EstatusAdecuacion.Registrada) return Anular(id, motivo, usuarioId, puedeAutorizadas);
             return EnTransaccion((db, tx) =>
             {
                 int estatus = EstatusDe(db, tx, id);
                 if (estatus == EstatusAdecuacion.Registrada)
-                    throw new ArgumentException("Una adecuación registrada no se puede cancelar: se revierte con otra adecuación.");
+                    throw new ArgumentException("La adecuación se acaba de registrar. Vuelva a abrirla y anúlela.");
                 if (estatus == EstatusAdecuacion.Cancelada) throw new ArgumentException("La adecuación ya está cancelada.");
+                if (estatus == EstatusAdecuacion.Tramite)
+                {
+                    if (!puedeAutorizadas) throw new SinFacultadException("Una adecuación en trámite solo la cancela el Administrador o un usuario con la facultad \"Cancelar adecuaciones\".");
+                    VerificarSinMinistraciones(db, tx, id);
+                }
 
                 // Devuelve a las claves lo que se apartó
                 var aplicadas = db.Query<FilaAfectacion>("SELECT * FROM dbo.presupuesto_afectaciones WHERE AdecuacionId = @id AND Estado = N'APLICADO'", new { id }, tx).ToList();
@@ -305,6 +320,104 @@ namespace SIAP.Services.Adecuaciones
                     new { id, motivo = motivo.Trim() }, tx);
                 return new ResultadoAdecuacion { Id = id, EstatusId = EstatusAdecuacion.Cancelada };
             });
+        }
+
+        /// <summary>
+        /// Liga la adecuación con una cancelación de ministración (por Id o por número): debe ser del mismo ejercicio, estar en
+        /// trámite o registrada, el tipo debe ser ET (traspaso compensado) o ER (reducción líquida) y ninguna otra adecuación
+        /// vigente puede usar ya su recurso (va completa a una sola).
+        /// </summary>
+        private static void ResolverCancelacion(SqlConnection db, SqlTransaction tx, AdecuacionGuardarDto dto)
+        {
+            if (!dto.CancelacionId.HasValue && !string.IsNullOrWhiteSpace(dto.NumCancelacion))
+            {
+                dto.CancelacionId = db.ExecuteScalar<int?>("SELECT Id FROM dbo.cancelacion_ministracion WHERE Ejercicio = @e AND NumDocumento = @n",
+                                                           new { e = dto.Ejercicio, n = dto.NumCancelacion.Trim().ToUpperInvariant() }, tx);
+                if (!dto.CancelacionId.HasValue) throw new ArgumentException("La cancelación " + dto.NumCancelacion + " no está capturada en " + dto.Ejercicio + ".");
+            }
+            if (!dto.CancelacionId.HasValue) return;
+            var c = db.QuerySingleOrDefault<dynamic>("SELECT Ejercicio, NumDocumento, EstatusId FROM dbo.cancelacion_ministracion WITH (UPDLOCK) WHERE Id = @id", new { id = dto.CancelacionId }, tx);
+            if (c == null) throw new ArgumentException("La cancelación de ministración no existe.");
+            if ((int)c.Ejercicio != dto.Ejercicio) throw new ArgumentException("La cancelación " + c.NumDocumento + " es de otro ejercicio.");
+            if ((int)c.EstatusId != 2 && (int)c.EstatusId != 3) throw new ArgumentException("La cancelación " + c.NumDocumento + " debe estar en trámite o registrada para usar su recurso.");
+            string tipo = (dto.TipoClave ?? "").ToUpperInvariant();
+            if (tipo != "ET" && tipo != "ER") throw new ArgumentException("Solo un traspaso compensado (ET) o una reducción líquida (ER) puede usar el recurso de una cancelación.");
+            var otra = db.ExecuteScalar<string>("SELECT TOP 1 ISNULL(NumSolicitud, CAST(Id AS NVARCHAR(20))) FROM dbo.adecuaciones WHERE CancelacionId = @c AND EstatusId <> 4 AND Id <> @id",
+                                                new { c = dto.CancelacionId, id = dto.Id }, tx);
+            if (otra != null) throw new ArgumentException("El recurso de la cancelación " + c.NumDocumento + " ya lo usa la adecuación " + otra + ".");
+        }
+
+        /// <summary>
+        /// Anula una adecuación REGISTRADA que no se debió aplicar (p. ej. una cancelación de ministración capturada como traspaso):
+        /// devuelve a cada clave lo que la adecuación le quitó o le dio, en los mismos meses, y la deja CANCELADA con el motivo.
+        /// Solo el Administrador (lo valida el controlador). No se puede si después de anular alguna clave quedaría con menos
+        /// calendarizado que lo ya ministrado en un mes: primero hay que cancelar esa ministración.
+        /// </summary>
+        public ResultadoAdecuacion Anular(int id, string motivo, int? usuarioId, bool puedeAutorizadas = true)
+        {
+            if (string.IsNullOrWhiteSpace(motivo)) throw new ArgumentException("Capture el motivo de la anulación.");
+            if (!puedeAutorizadas) throw new SinFacultadException("Una adecuación registrada solo la cancela el Administrador o un usuario con la facultad \"Cancelar adecuaciones\".");
+            return EnTransaccion((db, tx) =>
+            {
+                int estatus = EstatusDe(db, tx, id);
+                if (estatus != EstatusAdecuacion.Registrada)
+                    throw new ArgumentException("Solo se anula una adecuación REGISTRADA. Si está en formulación o en trámite, use Cancelar.");
+                VerificarSinMinistraciones(db, tx, id);
+
+                var aplicadas = db.Query<FilaAfectacion>("SELECT * FROM dbo.presupuesto_afectaciones WHERE AdecuacionId = @id AND Estado = N'APLICADO'", new { id }, tx).ToList();
+                foreach (var f in aplicadas) AplicarDelta(db, tx, f.PresupuestoCalendarizadoId, f.Vector().Select(v => -v).ToArray(), -f.Aumentos, -f.Disminuciones);
+
+                // Lo ya ministrado de cada mes no puede quedar arriba del calendario
+                var ids = aplicadas.Select(f => f.PresupuestoCalendarizadoId).Distinct().ToList();
+                if (ids.Count > 0)
+                {
+                    var calendario = db.Query("SELECT Id, ClavePresupuestal, " + ColsSql + " FROM dbo.presupuestocalendarizado WHERE Id IN @ids", new { ids }, tx)
+                                       .Cast<IDictionary<string, object>>().ToDictionary(x => Convert.ToInt32(x["Id"]));
+                    foreach (var m in db.Query("SELECT PresupuestoCalendarizadoId AS Id, CAST(Mes AS INT) AS Mes, SUM(Ministrado) AS Ministrado FROM dbo.vw_ministrado_clave_mes " +
+                                               "WHERE PresupuestoCalendarizadoId IN @ids GROUP BY PresupuestoCalendarizadoId, Mes", new { ids }, tx))
+                    {
+                        var c = calendario[(int)m.Id];
+                        decimal cal = c[Col[(int)m.Mes]] == null ? 0m : Convert.ToDecimal(c[Col[(int)m.Mes]]);
+                        if ((decimal)m.Ministrado > cal)
+                            throw new ArgumentException(string.Format(System.Globalization.CultureInfo.GetCultureInfo("es-MX"),
+                                "No se puede anular: la clave {0} ya tiene {1:C2} ministrados en {2} y quedaría con {3:C2} calendarizados. Primero cancele esa ministración.",
+                                c["ClavePresupuestal"], (decimal)m.Ministrado, AdecuacionCalculo.NombreMes[(int)m.Mes], cal));
+                    }
+                }
+                db.Execute(@"
+                    UPDATE dbo.presupuesto_afectaciones SET Estado = N'REVERTIDO', FechaReversion = SYSDATETIME() WHERE AdecuacionId = @id AND Estado = N'APLICADO';
+                    UPDATE dbo.adecuaciones SET EstatusId = 4, Estatus = N'CANCELADA', FechaCancelacion = SYSDATETIME(), MotivoCancelacion = @motivo WHERE Id = @id;",
+                    new { id, motivo = ("ANULADA (estaba registrada): " + motivo.Trim()) }, tx);
+                return new ResultadoAdecuacion { Id = id, EstatusId = EstatusAdecuacion.Cancelada };
+            });
+        }
+
+        /// <summary>
+        /// Una adecuación no se cancela si alguna ministración (borrador o registrada) ya tiene asignado recurso de ella:
+        /// misma clave que recibe, mismo oficio de la adecuación (o sin oficio) y un mes en el que la adecuación dio calendario.
+        /// Primero hay que cancelar o eliminar esas ministraciones.
+        /// </summary>
+        private static void VerificarSinMinistraciones(SqlConnection db, SqlTransaction tx, int id)
+        {
+            string mesDa = "CASE c.Mes " + string.Join(" ", Enumerable.Range(1, 12).Select(i => "WHEN " + i + " THEN f." + Col[i])) + " ELSE 0 END";
+            var usadas = db.Query(@"
+                SELECT m.Folio, CAST(m.EstatusId AS INT) AS EstatusId, p.ClavePresupuestal, CAST(c.Mes AS INT) AS Mes, SUM(c.Importe - ISNULL(c.Cancelado, 0)) AS Importe
+                FROM dbo.adecuaciones a
+                JOIN dbo.presupuesto_afectaciones f ON f.AdecuacionId = a.Id AND f.Etapa = N'POR_RECIBIR' AND f.Estado IN (N'APLICADO', N'PENDIENTE')
+                JOIN dbo.ministracion_clave c ON c.PresupuestoCalendarizadoId = f.PresupuestoCalendarizadoId
+                     AND (c.OficioId = a.OficioId OR (a.OficioId IS NULL AND c.OficioId IS NULL AND c.FuenteTipo = N'ADECUACION'))
+                JOIN dbo.ministracion m ON m.Id = c.MinistracionId AND m.EstatusId IN (1, 2)
+                JOIN dbo.presupuestocalendarizado p ON p.Id = c.PresupuestoCalendarizadoId
+                WHERE a.Id = @id AND " + mesDa + @" > 0
+                GROUP BY m.Folio, m.EstatusId, p.ClavePresupuestal, c.Mes
+                HAVING SUM(c.Importe - ISNULL(c.Cancelado, 0)) > 0
+                ORDER BY c.Mes, m.Folio", new { id }, tx).ToList();
+            if (usadas.Count == 0) return;
+            var mx = System.Globalization.CultureInfo.GetCultureInfo("es-MX");
+            throw new ArgumentException("No se puede cancelar: ya hay ministraciones asignadas con recurso de esta adecuación. Primero cancele (o elimine si es borrador): " +
+                string.Join("; ", usadas.Take(8).Select(u => string.Format(mx, "{0}{1} · {2} · {3} {4:C2}", (string)u.Folio, (int)u.EstatusId == 1 ? " (borrador)" : "",
+                    (string)u.ClavePresupuestal, AdecuacionCalculo.NombreMes[(int)u.Mes], (decimal)u.Importe))) +
+                (usadas.Count > 8 ? " y " + (usadas.Count - 8) + " más." : "."));
         }
 
         private ResultadoCalculo EnviarATramiteEn(SqlConnection db, SqlTransaction tx, int id, int? usuarioId, List<string> clavesNuevas)
@@ -326,12 +439,15 @@ namespace SIAP.Services.Adecuaciones
 
             var movIds = db.Query<dynamic>("SELECT Id, Secuencia FROM dbo.adecuacionmovimientos WHERE AdecuacionId = @id", new { id }, tx)
                            .ToDictionary(x => (int)x.Secuencia, x => (int)x.Id);
+            if (dto.CancelacionId.HasValue) ResolverCancelacion(db, tx, dto);   // vuelve a revisar que siga disponible
             foreach (var m in dto.Movimientos.Where(x => x.Papel.HasValue && x.Papel != Papel.Contraparte))
             {
                 int movId = movIds[m.Secuencia];
                 db.Execute("UPDATE dbo.adecuacionmovimientos SET PresupuestoCalendarizadoId = @pid, EsClaveNueva = @nueva, Papel = @papel WHERE Id = @movId",
                     new { pid = m.PresupuestoId, nueva = m.EsClaveNueva, papel = m.Papel.ToString().ToUpperInvariant(), movId }, tx);
                 var e = AdecuacionCalculo.EfectoDe(m, dto.TipoClave);
+                // Con cancelación lo que cede es virtual: ya salió de la clave (y contó como disminución) al cancelar la ministración
+                if (dto.CancelacionId.HasValue && m.Papel == Papel.Cede) continue;
                 if (e.Sale.Any(v => v != 0) || e.Disminuciones != 0)
                 {
                     var delta = e.Sale.Select(v => -v).ToArray();
@@ -368,9 +484,11 @@ namespace SIAP.Services.Adecuaciones
                            a.NumSolicitud, a.FechaSolicitud AS Fecha, ISNULL(a.MontoTotal, 0) AS Total, a.Concepto, a.Origen, a.EstatusId,
                            a.FechaTramite, a.FechaRegistro, a.FechaCancelacion, a.MotivoCancelacion,
                            CAST(CASE WHEN ISNULL(a.ArchivoPdf, N'') <> N'' THEN 1 ELSE 0 END AS BIT) AS TienePdf,
-                           o.Fecha AS FechaOficio, CAST(CASE WHEN ISNULL(o.ArchivoCaratula, N'') <> N'' THEN 1 ELSE 0 END AS BIT) AS OficioTieneCaratula
+                           o.Fecha AS FechaOficio, CAST(CASE WHEN ISNULL(o.ArchivoCaratula, N'') <> N'' THEN 1 ELSE 0 END AS BIT) AS OficioTieneCaratula,
+                           a.CancelacionId, cm.NumDocumento AS NumCancelacion, cm.Importe AS ImporteCancelacion
                     FROM dbo.adecuaciones a LEFT JOIN dbo.cat_adecuacion_tipo t ON t.Id = a.TipoId
                     LEFT JOIN dbo.oficios_adecuacion o ON o.Id = a.OficioId
+                    LEFT JOIN dbo.cancelacion_ministracion cm ON cm.Id = a.CancelacionId
                     WHERE a.Id = @id", new { id });
                 if (cab == null) return null;
                 cab.Movimientos = Leer(db, null, id).Movimientos;
@@ -662,6 +780,8 @@ namespace SIAP.Services.Adecuaciones
             var saldos = CargarSaldos(db, tx, claves, dto.Ejercicio, bloquear);
             var esContraparte = ReglaContraparte(dto.Ejercicio);
             var entrada = new AdecuacionEntrada { TipoClave = dto.TipoClave, NumSolicitud = dto.NumSolicitud, Fecha = dto.Fecha, Total = dto.Total, Movimientos = dto.Movimientos };
+            if (dto.CancelacionId.HasValue)
+                entrada.ImporteCancelacion = db.ExecuteScalar<decimal?>("SELECT Importe FROM dbo.cancelacion_ministracion WHERE Id = @id", new { id = dto.CancelacionId }, tx) ?? 0m;
             return AdecuacionCalculo.Validar(entrada, c => { SaldoClave s; return saldos.TryGetValue(c, out s) ? s : null; }, esContraparte);
         }
 
@@ -750,7 +870,7 @@ namespace SIAP.Services.Adecuaciones
         {
             var dto = db.QuerySingle<AdecuacionGuardarDto>(@"
                 SELECT a.Id, a.OficioId, ISNULL(a.Ejercicio, YEAR(a.FechaSolicitud)) AS Ejercicio, t.Clave AS TipoClave, a.NumSolicitud,
-                       a.FechaSolicitud AS Fecha, ISNULL(a.MontoTotal, 0) AS Total, a.Concepto, a.Origen
+                       a.FechaSolicitud AS Fecha, ISNULL(a.MontoTotal, 0) AS Total, a.Concepto, a.Origen, a.CancelacionId
                 FROM dbo.adecuaciones a LEFT JOIN dbo.cat_adecuacion_tipo t ON t.Id = a.TipoId WHERE a.Id = @id", new { id }, tx);
             var movs = db.Query<dynamic>(@"
                 SELECT Id, Secuencia, ClavePresupuestal, OperacionId, MontoTotal, PresupuestoCalendarizadoId, EsContraparte, EsClaveNueva
@@ -819,5 +939,11 @@ namespace SIAP.Services.Adecuaciones
         public ResultadoCalculo Resultado { get; private set; }
         public AdecuacionInvalidaException(ResultadoCalculo r)
             : base("La adecuación tiene " + r.Errores.Count + " observación(es) que impiden aplicarla.") { Resultado = r; }
+    }
+
+    /// <summary>El usuario no tiene la facultad para la acción (el controlador responde 403).</summary>
+    public class SinFacultadException : Exception
+    {
+        public SinFacultadException(string mensaje) : base(mensaje) { }
     }
 }

@@ -135,6 +135,10 @@
                         <div class="d-flex gap-1"><input type="file" accept="application/pdf,.pdf" class="form-control form-control-sm" id="cPdf" />
                         <a class="btn btn-sm btn-outline-secondary mb-0 text-nowrap" id="btnVerPdf" target="_blank" style="display:none;">Ver PDF</a></div></div>
                     <div class="col-12"><label class="form-label text-xs mb-0">Concepto</label><textarea class="form-control form-control-sm" rows="2" id="cConcepto"></textarea></div>
+                    <div class="col-md-6" id="boxCancelacion" style="display:none;"><label class="form-label text-xs mb-0">Origen del recurso</label>
+                        <select class="form-select form-select-sm" id="cCancelacion"><option value="">Las claves que ceden (normal)</option></select></div>
+                    <div class="col-md-6 d-flex align-items-end" id="boxCancelacionAyuda" style="display:none !important;">
+                        <span class="text-xs text-muted" id="lblCancelacion"></span></div>
                 </div>
                 <div class="text-xs text-muted mt-2" id="lblTipo">El tipo no se puede cambiar después de guardar el encabezado.</div>
                 <div class="d-flex justify-content-end mt-2" id="barraEncabezado">
@@ -157,10 +161,12 @@
                 <button type="button" class="btn btn-sm btn-link mb-0 px-0" id="btnAgregar"><i class="fa-solid fa-plus me-1"></i>Agregar movimiento</button>
             </div>
         </div>
+        <div id="historial" class="px-3 pb-3" style="display:none;"></div>
         <div class="pie-captura p-2 px-3 d-flex flex-wrap justify-content-end gap-2 align-items-center" id="pie" style="display:none !important;">
             <span class="text-xs text-muted me-auto" id="lblPie"></span>
             <a class="btn btn-sm btn-outline-secondary mb-0" id="btnAfectaciones" target="_blank" rel="opener">Ver afectaciones</a>
             <button type="button" class="btn btn-sm btn-outline-danger mb-0" id="btnCancelar">Cancelar adecuación</button>
+            <button type="button" class="btn btn-sm btn-outline-danger mb-0" id="btnAnular" style="display:none;" title="Administrador o usuario con la facultad: devuelve el recurso a las claves">Cancelar adecuación registrada</button>
             <button type="button" class="btn btn-sm btn-outline-primary mb-0" id="btnGuardar">Guardar</button>
             <button type="button" class="btn btn-sm text-white mb-0" style="background:#BC955C;" id="btnTramite">Enviar a trámite</button>
             <button type="button" class="btn btn-sm text-white mb-0" style="background:#235B4E;" id="btnRegistrar">Registrar</button>
@@ -170,6 +176,10 @@
     <script src="assets/js/core/popper.min.js"></script>
     <script src="assets/js/core/bootstrap.min.js"></script>
     <script src="assets/js/SweetAlert2/plugins/sweetAlert2/sweetalert2.all.min.js"></script>
-    <script src="assets/js/CapturaAdecuacion.js?v=2"></script>
+    <script>var ES_ADMIN = <%= (Session["UsuarioRol"] != null && Session["UsuarioRol"].ToString() == "Administrador") ? "true" : "false" %>;
+        // Cancelar adecuaciones en trámite o registradas: Administrador o usuario con esa facultad (Usuarios)
+        var PUEDE_CANCELAR = <%= ((Session["UsuarioRol"] != null && Session["UsuarioRol"].ToString() == "Administrador") || (Session["CancelarAdecuaciones"] is bool && (bool)Session["CancelarAdecuaciones"])) ? "true" : "false" %>;</script>
+    <script src="assets/js/Historial.js?v=1"></script>
+    <script src="assets/js/CapturaAdecuacion.js?v=5"></script>
 </body>
 </html>

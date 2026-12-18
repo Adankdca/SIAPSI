@@ -45,14 +45,24 @@ namespace SIAP.Controllers
             return Content(HttpStatusCode.Forbidden, new { mensaje = "Su usuario no tiene permiso de adecuaciones." });
         }
 
-        private static void Log(string accion, string detalle)
+        /// <param name="id">Id de la adecuación: el movimiento queda en su historial.</param>
+        private static void Log(string accion, string detalle, int? id = null, string documento = null)
         {
             try
             {
                 var u = UsuarioId();
-                if (u.HasValue) new UsuarioRepository().RegistrarLog(u.Value, "Adecuaciones", accion, detalle);
+                if (u.HasValue) new UsuarioRepository().RegistrarLog(u.Value, "Adecuaciones", accion, detalle, id.HasValue ? "ADECUACION" : null, id, documento);
             }
             catch { /* el log no debe detener la operación */ }
+        }
+
+        /// <summary>Administrador o usuario con la facultad "Cancelar adecuaciones" (en trámite o registradas).</summary>
+        private static bool PuedeCancelarAutorizadas()
+        {
+            var s = System.Web.HttpContext.Current?.Session;
+            if (s == null || s["UsuarioId"] == null) return false;
+            if (s["UsuarioRol"] != null && s["UsuarioRol"].ToString() == "Administrador") return true;
+            return s["CancelarAdecuaciones"] is bool && (bool)s["CancelarAdecuaciones"];
         }
 
         /// <summary>Ejecuta la acción con sesión obligatoria y convierte los errores en respuestas claras.</summary>
@@ -61,6 +71,7 @@ namespace SIAP.Controllers
             if (!TienePermiso()) return SinAcceso();
             try { return Ok(accion()); }
             catch (AdecuacionInvalidaException ex) { return Content(HttpStatusCode.BadRequest, new { mensaje = ex.Message, validacion = ex.Resultado }); }
+            catch (SinFacultadException ex) { return Content(HttpStatusCode.Forbidden, new { mensaje = ex.Message }); }
             catch (ArgumentException ex) { return Content(HttpStatusCode.BadRequest, new { mensaje = ex.Message }); }
             catch (Exception ex) { return InternalServerError(ex); }
         }
@@ -162,7 +173,7 @@ namespace SIAP.Controllers
                 string nombre = NombreArchivo((string)d.NumSolicitud ?? ("Adecuacion_" + id));
                 string ruta = Guardar(bytes, carpeta, nombre);
                 _motor.GuardarArchivoPdf(id, ruta);
-                Log("SubirPdf", "Adecuación Id " + id + ": " + ruta);
+                Log("SubirPdf", "Adecuación Id " + id + ": " + ruta, id, (string)d.NumSolicitud);
                 return Ok(new { ruta });
             }
             catch (ArgumentException ex) { return Content(HttpStatusCode.BadRequest, new { mensaje = ex.Message }); }
@@ -264,6 +275,7 @@ namespace SIAP.Controllers
             return Ejecutar(() =>
             {
                 if (dto == null) throw new ArgumentException("No se recibieron datos.");
+                bool existia = dto.Id > 0;
                 // Importación: el PDF se leyó antes y quedó en un archivo temporal; se pasa a su carpeta al guardar
                 string temporal = null;
                 if (string.Equals(dto.Origen, "PDF", StringComparison.OrdinalIgnoreCase) && EsToken(dto.ArchivoPdf))
@@ -287,7 +299,16 @@ namespace SIAP.Controllers
                     }
                     catch { /* la adecuación ya quedó guardada; el PDF se puede volver a subir */ }
                 }
-                Log("Guardar", "Adecuación " + dto.NumSolicitud + " (Id " + r.Id + ") " + r.Estatus + (dto.Origen == "PDF" ? " desde PDF" : ""));
+                Log(existia ? "Modificar" : "Guardar", "Adecuación " + dto.NumSolicitud + " (Id " + r.Id + ") " + r.Estatus + (dto.Origen == "PDF" ? " desde PDF" : "") +
+                    (dto.CancelacionId.HasValue ? ", usa la cancelación Id " + dto.CancelacionId : ""), r.Id, dto.NumSolicitud);
+                if (dto.CancelacionId.HasValue)
+                    try
+                    {
+                        var u = UsuarioId();
+                        if (u.HasValue) new UsuarioRepository().RegistrarLog(u.Value, "Cancelaciones", "UsadaPorAdecuacion",
+                            "Su recurso lo usa la adecuación " + dto.NumSolicitud + " (Id " + r.Id + ")", "CANCELACION", dto.CancelacionId, dto.NumCancelacion);
+                    }
+                    catch { }
                 return r;
             });
         }
@@ -375,13 +396,13 @@ namespace SIAP.Controllers
         [HttpPost, Route("{id:int}/tramite")]
         public IHttpActionResult Tramite(int id)
         {
-            return Ejecutar(() => { var r = _motor.EnviarATramite(id, UsuarioId()); Log("Tramite", "Adecuación Id " + id); return r; });
+            return Ejecutar(() => { var r = _motor.EnviarATramite(id, UsuarioId()); Log("Tramite", "Adecuación Id " + id + " enviada a trámite", id); return r; });
         }
 
         [HttpPost, Route("{id:int}/registrar")]
         public IHttpActionResult Registrar(int id)
         {
-            return Ejecutar(() => { var r = _motor.Registrar(id, UsuarioId()); Log("Registrar", "Adecuación Id " + id); return r; });
+            return Ejecutar(() => { var r = _motor.Registrar(id, UsuarioId()); Log("Registrar", "Adecuación Id " + id + " registrada", id); return r; });
         }
 
         /// <summary>Asigna, cambia o quita el oficio de autorización (cualquier estatus; no mueve el presupuesto).</summary>
@@ -392,7 +413,7 @@ namespace SIAP.Controllers
             {
                 if (req == null) throw new ArgumentException("No se recibieron datos.");
                 var num = _motor.AsignarOficio(id, req.NumOficio, req.FechaOficio, UsuarioId());
-                Log("AsignarOficio", "Adecuación Id " + id + ": " + (num.Length == 0 ? "sin oficio" : num));
+                Log("AsignarOficio", "Adecuación Id " + id + ": " + (num.Length == 0 ? "sin oficio" : num), id);
                 return new { NumOficio = num };
             });
         }
@@ -403,8 +424,31 @@ namespace SIAP.Controllers
             return Ejecutar(() =>
             {
                 if (req == null) throw new ArgumentException("No se recibieron datos.");
-                var r = _motor.Cancelar(req.Id, req.Motivo, UsuarioId());
-                Log("Cancelar", "Adecuación Id " + req.Id + ": " + req.Motivo);
+                var r = _motor.Cancelar(req.Id, req.Motivo, UsuarioId(), PuedeCancelarAutorizadas());
+                Log("Cancelar", "Adecuación Id " + req.Id + " cancelada: " + req.Motivo, req.Id);
+                return r;
+            });
+        }
+
+        /// <summary>Cancelaciones de ministración cuyo recurso puede usar una adecuación (traspaso compensado o reducción líquida).</summary>
+        [HttpGet, Route("cancelaciones-disponibles")]
+        public IHttpActionResult CancelacionesDisponibles(int ejercicio, int? adecuacionId = null)
+        {
+            return Ejecutar(() => new SIAP.Services.Ministraciones.CancelacionMinistracionService().Disponibles(ejercicio, adecuacionId));
+        }
+
+        /// <summary>
+        /// Anula (cancela) una adecuación REGISTRADA: devuelve el recurso a las claves en los mismos meses.
+        /// Solo el Administrador o un usuario con la facultad "Cancelar adecuaciones", y sin ministraciones asignadas.
+        /// </summary>
+        [HttpPost, Route("anular")]
+        public IHttpActionResult Anular([FromBody] CancelarAdecuacionRequest req)
+        {
+            return Ejecutar(() =>
+            {
+                if (req == null) throw new ArgumentException("No se recibieron datos.");
+                var r = _motor.Anular(req.Id, req.Motivo, UsuarioId(), PuedeCancelarAutorizadas());
+                Log("Anular", "Adecuación registrada Id " + req.Id + " cancelada (anulada): " + req.Motivo, req.Id);
                 return r;
             });
         }

@@ -84,7 +84,7 @@
                 '<td>' + MESES[x.Mes] + '</td>' +
                 '<td>' + (x.TipoClave ? '<span class="mono">' + esc(x.TipoClave) + '</span> ' : '') + '<span class="text-xs">' + esc(x.TipoDescripcion || '') + '</span></td>' +
                 '<td class="enlaces">' + esc(x.Enlaces || '').split(' · ').join('<br/>') + '</td>' +
-                '<td class="text-xs">' + (x.FuenteTipo === 'INICIAL' ? 'Pres. inicial' : 'Adecuaciones') + '<br/><span class="mono">' + esc(x.NumOficio || '') + '</span></td>' +
+                '<td class="text-xs">' + (x.FuenteTipo === 'INICIAL' ? 'Pres. inicial' : x.FuenteTipo === 'VARIOS' ? 'Varios oficios' : x.FuenteTipo ? 'Adecuaciones' : 'Sin oficio') + '<br/><span class="mono">' + esc(x.NumOficio || '') + '</span></td>' +
                 '<td class="num">' + dinero(x.Importe) + (x.Cancelado > 0 && x.EstatusId === 2 ? '<br/><span class="text-xs" style="color:#9F2241;">−' + dinero(x.Cancelado) + ' cancelado</span>' : '') + '</td>' +
                 '<td class="num">' + x.Claves + '</td>' +
                 '<td><span class="chip e' + x.EstatusId + '">' + esc(x.Estatus) + '</span></td>' +
@@ -138,7 +138,7 @@
             var id = b.getAttribute('data-eliminar'), x = datos.filter(function (d) { return String(d.Id) === id; })[0];
             confirmar('¿Eliminar el borrador?', 'Folio <b>' + esc(x.Folio) + '</b>. No afecta a ninguna clave.', 'Eliminar').then(function (ok) {
                 if (!ok) return;
-                api('DELETE', API + id).then(cargar).catch(function (er) { alerta('error', 'No se eliminó', esc(er.message)); });
+                api('POST', API + id + '/eliminar').then(cargar).catch(function (er) { alerta('error', 'No se eliminó', esc(er.message)); });
             });
         });
         cargarEjercicios().then(cargar);

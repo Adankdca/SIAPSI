@@ -2,7 +2,9 @@
    SIAP · Ministración desde el volante
    1. Datos del volante: folio (AAAAMM-TT00000: de ahí salen el mes y el tipo MM/MD/MV), tipo, importe.
    2. Renglones: TR FTE SFTE RM PF DM PROY + importe, como vienen en el volante.
-   3. Oficio y "Buscar claves": todas las claves de cada enlace con lo disponible del mes del oficio.
+   3. Oficio(s) y "Buscar claves": todas las claves de cada enlace con lo por ministrar del mes de los oficios.
+      Un volante puede juntar varios oficios (p. ej. 202606-MM02859 = SF/SUBE/0805 + SF/SUBE/1421):
+      en automático el sistema junta los oficios que cuadran; en cada renglón se pueden marcar uno o varios.
       Si no cuadra, el diagnóstico dice por qué (adecuaciones sin registrar, ya ministrado, otro oficio).
    4. Guardar borrador o Registrar (solo si cada renglón y el total cuadran al centavo).
    CapturaMinistracion.aspx?id=12 abre una ministración (borrador: se edita; registrada: se consulta o cancela).
@@ -20,6 +22,7 @@
     var fuentes = [];          // oficios del ejercicio
     var fondos = {};           // catálogo Programa Fondo del año: TR+FF+RA+PF → descripción
     var buscada = false;       // ya se buscaron claves con los datos actuales
+    var marcas = {};           // oficios marcados a mano en cada renglón: llave del renglón → [I:x / O:x]
     var ocupado = false;
 
     // ------------------------------------------------------------------ utilidades
@@ -48,6 +51,7 @@
                     var e = new Error(r.status === 401 ? 'La sesión expiró. Vuelva a iniciar sesión.' : (d && (d.mensaje || d.Message || d.ExceptionMessage) || (typeof d === 'string' ? d : 'Error ' + r.status)));
                     e.status = r.status; e.datos = d; throw e;
                 }
+                if (metodo !== 'GET' && window.Historial) setTimeout(Historial.refrescar, 400);   // el movimiento ya quedó en el historial
                 return d;
             });
         });
@@ -57,6 +61,10 @@
     /** Llave del oficio elegido en la ministración (ahí el campo se llama FuenteTipo). */
     function llaveDe(d) { return d && d.FuenteTipo ? fuenteLlave({ Tipo: d.FuenteTipo, CargaId: d.CargaId, OficioId: d.OficioId }) : ''; }
     function fuenteTexto(f) { return (f.Tipo === 'INICIAL' ? 'Presupuesto inicial' : 'Adecuaciones') + (f.NumOficio ? ' · oficio ' + f.NumOficio : ''); }
+    /** Oficio con el que recibe una clave (columna Oficio). */
+    function oficioDeClave(c) { return c.FuenteTipo === 'INICIAL' ? 'Pres. inicial' + (c.NumOficio ? ' · ' + c.NumOficio : '') : (c.NumOficio || ''); }
+    /** Llave de un renglón para recordar los oficios marcados a mano (enlace + importe). */
+    function llaveRenglon(e, imp) { return llave(e) + '|' + cent(imp); }
 
     // ------------------------------------------------------------------ carga
     function cargarEjercicios() {
@@ -82,8 +90,10 @@
         return api('GET', API + 'fuentes?ejercicio=' + ej).then(function (l) {
             fuentes = l || [];
             var sel = $id('cFuente'), actual = sel.value;
-            sel.innerHTML = '<option value="">Que el sistema lo identifique (el que cuadre con el volante)</option>' +
-                fuentes.map(function (f) { return '<option value="' + fuenteLlave(f) + '">' + esc(fuenteTexto(f)) + '</option>'; }).join('');
+            sel.innerHTML = '<option value="">Automático: el oficio o los oficios que cuadran con el volante</option>' +
+                '<option value="*">Acumulado: todos los oficios con recurso en el mes</option>' +
+                '<optgroup label="Solo un oficio para todo el volante">' +
+                fuentes.map(function (f) { return '<option value="' + fuenteLlave(f) + '">' + esc(fuenteTexto(f)) + '</option>'; }).join('') + '</optgroup>';
             sel.value = actual;
         });
     }
@@ -93,7 +103,8 @@
         return api('GET', API + id).then(function (d) {
             m = d;
             $id('cEjercicio').value = d.Ejercicio;
-            return cargarFuentes().then(function () { pintarTodo(); buscada = true; Swal.close(); });
+            // buscada antes de pintar: así se ven los oficios y las claves al consultar
+            return cargarFuentes().then(function () { buscada = true; pintarTodo(); Swal.close(); });
         }).catch(function (e) { alerta('error', 'No se pudo abrir', esc(e.message)); });
     }
 
@@ -111,6 +122,7 @@
             FechaVolante: $id('cFecha').value || null,
             Concepto: $id('cConcepto').value.trim(),
             FuenteTipo: fu ? fu.Tipo : null, CargaId: fu ? fu.CargaId : null, OficioId: fu ? fu.OficioId : null,
+            Acumulado: f === '*',
             Renglones: []
         };
         var previos = (m && m.Renglones) || [];
@@ -118,7 +130,9 @@
             var e = {};
             SEGS.forEach(function (s) { e[s[0]] = tr.querySelector('[data-s="' + s[0] + '"]').value.trim().toUpperCase(); });
             e.Descripcion = tr.querySelector('.desc').value.trim();
-            var r = { Renglon: i + 1, Enlace: e, Importe: num(tr.querySelector('.imp').value), Claves: [] };
+            var r = { Renglon: i + 1, Enlace: e, Importe: num(tr.querySelector('.imp').value), Claves: [], FuentesElegidas: [] };
+            var mk = marcas[llaveRenglon(e, r.Importe)];
+            if (mk) r.FuentesElegidas = mk.length ? mk.slice() : ['-'];   // '-' = ninguno marcado (no elegir en automático)
             // Se conservan las claves (con lo editado) si el renglón no cambió
             var p = previos[i];
             if (p && llave(p.Enlace) === llave(e) && cent(p.Importe) === cent(r.Importe)) r.Claves = p.Claves || [];
@@ -138,15 +152,20 @@
         $id('cImporte').value = d.Importe ? d.Importe.toFixed(2) : '';
         $id('cFecha').value = fechaInput(d.FechaVolante);
         $id('cConcepto').value = d.Concepto || '';
-        $id('cFuente').value = llaveDe(d);
+        $id('cFuente').value = d.FuenteTipo === 'INICIAL' || d.FuenteTipo === 'ADECUACION' ? llaveDe(d) : '';
+        marcas = {};
         $id('filasRenglones').innerHTML = '';
         (d.Renglones && d.Renglones.length ? d.Renglones : [null]).forEach(function (r) { agregarRenglon(r); });
+        // Un solo renglón con el mismo importe del volante: sigue al volante si se corrige
+        var imps = document.querySelectorAll('#filasRenglones .imp');
+        if (imps.length === 1 && (!imps[0].value || num(imps[0].value) === num($id('cImporte').value))) marcarAuto(imps[0]);
         pintarEstatus();
         pintarFolio();
         pintarResultado();
     }
 
     function pintarEstatus() {
+        if (window.Historial) Historial.pintar('historial', 'MINISTRACION', m && m.Id);
         var ed = editable();
         var chip = $id('chipEstatus');
         if (!m || !m.Id) { chip.className = 'chip gris'; chip.textContent = 'Nueva'; }
@@ -175,6 +194,9 @@
         lbl.textContent = TIPOS_FOLIO[r[3]] || 'Tipo de folio ' + r[3];
         var mes = parseInt(r[2], 10);
         if (mes >= 1 && mes <= 12 && !$id('cMes').value) $id('cMes').value = mes;
+        var elegido = parseInt($id('cMes').value, 10);
+        if (mes >= 1 && mes <= 12 && elegido && elegido !== mes)
+            lbl.innerHTML = esc(lbl.textContent) + ' · <b class="text-danger">Ojo: el folio dice ' + esc(MESES[mes]) + ' y el mes elegido es ' + esc(MESES[elegido]) + '.</b>';
         if (parseInt(r[1], 10) !== parseInt($id('cEjercicio').value, 10)) lbl.textContent += ' · Ojo: el folio es de ' + r[1] + '.';
     }
 
@@ -188,8 +210,30 @@
             '<td><button type="button" class="btn btn-sm btn-link text-danger mb-0 px-1 quitar" title="Quitar renglón"><i class="fa-solid fa-xmark"></i></button></td>';
         $id('filasRenglones').appendChild(tr);
         if (r && r.Enlace && r.Enlace.Descripcion) tr.querySelector('.desc').removeAttribute('data-auto');
+        // El primer renglón nuevo se llena solo con el importe del volante
+        if (!r && document.querySelectorAll('#filasRenglones tr').length === 1) marcarAuto(tr.querySelector('.imp'));
         ponerFondo(tr, false);
         numerar();
+        ajustarAuto();
+    }
+
+    // ---- importe del renglón que sigue al volante
+    function marcarAuto(input) {
+        input.setAttribute('data-auto', '1');
+        input.title = 'Se escribe solo con el importe del volante (menos lo de los otros renglones). Si lo cambia, ya no se actualiza.';
+    }
+    /**
+     * El renglón marcado (el primero, mientras no se escriba a mano) lleva el importe del volante menos lo de los otros renglones:
+     * con un renglón es el mismo importe del volante; al capturar otros renglones se ajusta a lo que falta.
+     */
+    function ajustarAuto() {
+        var auto = document.querySelector('#filasRenglones .imp[data-auto="1"]');
+        if (!auto || !editable()) return;
+        var otros = 0;
+        document.querySelectorAll('#filasRenglones .imp').forEach(function (i) { if (i !== auto) otros += num(i.value); });
+        var v = Math.round((num($id('cImporte').value) - otros) * 100) / 100;
+        var nuevo = v > 0 ? v.toFixed(2) : '';
+        if (auto.value !== nuevo) { auto.value = nuevo; if (buscada) { buscada = false; pintarResultado(); } }
     }
     // ---- captura ágil de los renglones
     /** PF con guion: C00100 → C001-00 (acepta con o sin guion). */
@@ -258,39 +302,80 @@
                 (r.Enlace.Descripcion ? '<span class="text-xs text-muted">' + esc(r.Enlace.Descripcion) + '</span>' : '') +
                 '<span class="ms-auto contador"><div><b>Volante</b><span>' + dinero(r.Importe) + '</span></div><div><b>Claves (' + (r.Claves || []).length + ')</b><span>' + dinero(suma) + '</span></div>' +
                 '<div class="' + (ok ? 'ok' : 'mal') + '"><b>' + (ok ? 'Cuadra' : 'Diferencia') + '</b><span>' + dinero(dif) + '</span></div></span></div>';
+            var elegidas = r.FuentesElegidas || [];
             if (ed && r.Fuentes && r.Fuentes.length) {
-                h += '<div class="fuentes"><span class="ayuda align-self-center">Oficios con recurso en ' + MESES[m.Mes] + ':</span>' + r.Fuentes.map(function (f) {
-                    var k = fuenteLlave(f.Fuente), elegida = k === llaveDe(m);
-                    return '<span class="fuente' + (elegida ? ' elegida' : '') + (f.Coincide ? ' coincide' : '') + '" data-f="' + k + '" title="Usar este oficio">' +
-                        esc(fuenteTexto(f.Fuente)) + ': <b>' + dinero(f.Importe) + '</b> · ' + f.Claves + ' clave(s)' + (f.Coincide ? ' <i class="fa-solid fa-check text-success"></i>' : '') + '</span>';
-                }).join('') + '</div>';
+                var totalSel = r.Fuentes.filter(function (f) { return elegidas.indexOf(fuenteLlave(f.Fuente)) >= 0; }).reduce(function (t, f) { return t + f.Importe; }, 0);
+                h += '<div class="fuentes"><span class="ayuda align-self-center">Oficios con recurso en ' + MESES[m.Mes] + ' (marque uno o varios):</span>' + r.Fuentes.map(function (f) {
+                    var k = fuenteLlave(f.Fuente), elegida = elegidas.indexOf(k) >= 0;
+                    return '<span class="fuente' + (elegida ? ' elegida' : '') + (f.Coincide ? ' coincide' : '') + '" data-f="' + k + '" role="checkbox" aria-checked="' + elegida + '" title="' + (elegida ? 'Quitar este oficio' : 'Sumar este oficio') + '">' +
+                        '<i class="fa-regular ' + (elegida ? 'fa-square-check' : 'fa-square') + ' me-1"></i>' +
+                        esc(fuenteTexto(f.Fuente)) + ': <b>' + dinero(f.Importe) + '</b> · ' + f.Claves + ' clave(s)' + (f.Coincide ? ' <i class="fa-solid fa-check text-success" title="Cuadra exacto con el renglón"></i>' : '') + '</span>';
+                }).join('') +
+                (r.Fuentes.length > 1 ? '<span class="todos-oficios ayuda align-self-center" role="button" title="Sumar todos los oficios con recurso">Marcar todos (' + dinero(r.Fuentes.reduce(function (t, f) { return t + f.Importe; }, 0)) + ')</span>' : '') +
+                (elegidas.length > 1 ? '<span class="ayuda align-self-center">· Marcados: <b>' + dinero(totalSel) + '</b></span>' : '') + '</div>';
             } else if (ed && buscada) h += '<div class="ayuda mt-1">Ningún oficio tiene recurso en ' + MESES[m.Mes] + ' para este enlace.</div>';
             (r.Avisos || []).forEach(function (a) { h += '<div class="msg aviso">' + esc(a) + '</div>'; });
             if ((r.Claves || []).length) {
-                h += '<div class="tabla-claves mt-2"><table class="claves"><thead><tr><th>Clave presupuestal</th><th class="num">Calendarizado ' + MESES[m.Mes] + '</th>' +
-                    '<th class="num">Ya ministrado</th><th class="num">Disponible con el oficio</th><th class="num">Recibe</th>' + (ed ? '' : '<th class="num">Cancelado</th>') + '</tr></thead><tbody>' +
+                h += '<div class="tabla-claves mt-2"><table class="claves"><thead><tr><th>Clave presupuestal</th><th>Oficio</th><th class="num">Calendarizado ' + MESES[m.Mes] + '</th>' +
+                    '<th class="num">Ya ministrado</th><th class="num">Por ministrar con el oficio</th><th class="num">Recibe</th>' + (ed ? '' : '<th class="num">Cancelado</th>') + '</tr></thead><tbody>' +
                     r.Claves.map(function (c, j) {
                         var editada = cent(c.Importe) !== cent(c.Propuesto);
                         return '<tr class="' + (Number(c.Importe) === 0 ? 'fuera' : editada ? 'editada' : '') + '"><td class="mono"><a href="DetalleClave.aspx?clave=' + encodeURIComponent(c.Clave) + '" target="_blank" rel="opener">' + esc(c.Clave) + '</a></td>' +
+                            '<td class="text-xs text-nowrap">' + esc(oficioDeClave(c)) + '</td>' +
                             '<td class="num">' + (ed ? dinero(c.CalendarizadoMes) : '') + '</td><td class="num">' + (ed ? dinero(c.MinistradoMes) : '') + '</td><td class="num">' + (ed ? dinero(c.Propuesto) : '') + '</td>' +
                             '<td class="num">' + (ed ? '<input type="number" step="0.01" min="0" class="form-control d-inline-block in-clave" data-c="' + j + '" value="' + Number(c.Importe).toFixed(2) + '" />' : dinero(c.Importe)) + '</td>' +
                             (ed ? '' : '<td class="num">' + (c.Cancelado ? dinero(c.Cancelado) : '') + '</td>') + '</tr>';
                     }).join('') + '</tbody></table></div>';
-                if (ed) h += '<div class="ayuda mt-1">Puede bajar el importe de una clave o ponerlo en 0 para dejarla fuera; no puede pasar de lo disponible con el oficio.</div>';
+                if (ed) h += '<div class="ayuda mt-1">Puede bajar el importe de una clave o ponerlo en 0 para dejarla fuera; no puede pasar de lo por ministrar con su oficio.</div>';
             }
             if ((r.Diagnostico || []).length && dif !== 0) {
                 h += '<div class="diag"><b><i class="fa-solid fa-triangle-exclamation me-1"></i>Por qué no cuadra</b><ul>' + r.Diagnostico.map(function (x) {
                     var link = x.AdecuacionId ? ' <a href="CapturaAdecuacion.aspx?id=' + x.AdecuacionId + '" target="_blank" rel="opener">Abrir adecuación</a>' :
                                x.MinistracionId ? ' <a href="CapturaMinistracion.aspx?id=' + x.MinistracionId + '" target="_blank" rel="opener">Abrir ' + esc(x.Folio) + '</a>' : '';
                     return '<li class="' + esc(x.Tipo) + '">' + esc(x.Mensaje) + link + '</li>';
-                }).join('') + '</ul></div>';
+                }).join('') + '</ul>' + pintarRastreo(r, m.Mes) + '</div>';
             }
             return h + '</div>';
         }).join('');
         if (m.Errores && m.Errores.length && ed) msgs.innerHTML += '<div class="msg error"><b>Para registrar falta:</b><ul>' + m.Errores.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
-        else if (ed && buscada && m.Cuadra) msgs.innerHTML += '<div class="msg bien"><i class="fa-solid fa-circle-check me-1"></i>Todo cuadra al centavo con el oficio ' + esc(m.NumOficio || '') + '. Ya se puede registrar.</div>';
+        else if (ed && buscada && m.Cuadra) msgs.innerHTML += '<div class="msg bien"><i class="fa-solid fa-circle-check me-1"></i>Todo cuadra al centavo con ' + (m.FuenteTipo === 'VARIOS' ? 'los oficios ' : 'el oficio ') + esc(m.NumOficio || '') + '. Ya se puede registrar.</div>';
         if (m.EstatusId === 3) msgs.innerHTML += '<div class="msg error">Cancelada' + (m.MotivoCancelacion ? ': ' + esc(m.MotivoCancelacion) : '') + '</div>';
         pintarTotal();
+    }
+
+    /** Rastreo del mes por clave: inicial + movimientos de adecuaciones = calendarizado; − ya ministrado = por ministrar. */
+    function pintarRastreo(r, mes) {
+        var rs = r.Rastreo || [];
+        if (!rs.length) return '';
+        var difR = Math.round((Number(r.Importe) - (r.Claves || []).reduce(function (a, c) { return a + (Number(c.Importe) || 0); }, 0)) * 100) / 100;
+        var t = { ini: 0, cal: 0, min: 0, por: 0, rec: 0 };
+        var filas = rs.map(function (c) {
+            t.ini += c.Inicial; t.cal += c.Calendarizado; t.min += c.YaMinistrado; t.por += c.PorMinistrar; t.rec += c.Recibe;
+            var movs = (c.Movimientos || []).map(function (x) {
+                return '<div class="rm ' + (x.Importe < 0 ? 'neg' : 'pos') + (x.OficioMarcado ? '' : ' sin-marcar') + '">' +
+                    '<b>' + (x.Importe < 0 ? '−' : '+') + dinero(Math.abs(x.Importe)) + '</b> ' +
+                    '<a href="CapturaAdecuacion.aspx?id=' + x.AdecuacionId + '" target="_blank" rel="opener">' + esc(x.NumSolicitud) + '</a>' +
+                    ' · ' + esc(x.NumOficio) + (x.OficioMarcado ? '' : ' <span class="etq-sm" title="El oficio de esta adecuación no está marcado en el renglón">oficio sin marcar</span>') +
+                    (x.Contraparte ? '<div class="rm-c">' + (x.Importe < 0 ? 'a: ' : 'de: ') + esc(x.Contraparte) + '</div>' : '') + '</div>';
+            }).join('') || '<span class="ayuda">Sin movimientos de adecuaciones en el mes</span>';
+            var dif = Math.round((c.PorMinistrar - c.Recibe) * 100) / 100;
+            return '<tr><td class="mono"><a href="DetalleClave.aspx?clave=' + encodeURIComponent(c.Clave) + '" target="_blank" rel="opener">' + esc(c.Clave) + '</a></td>' +
+                '<td class="num">' + dinero(c.Inicial) + '</td><td>' + movs + '</td>' +
+                '<td class="num"><b>' + dinero(c.Calendarizado) + '</b></td>' +
+                '<td class="num">' + dinero(c.YaMinistrado) + ((c.Folios || []).length ? '<div class="rm-c">' + esc(c.Folios.join(' · ')) + '</div>' : '') + '</td>' +
+                '<td class="num">' + dinero(c.PorMinistrar) + '</td>' +
+                '<td class="num' + (dif !== 0 ? ' text-danger' : '') + '" title="' + (dif !== 0 ? 'Queda ' + dinero(dif) + ' por ministrar en esta clave' : '') + '"><b>' + dinero(c.Recibe) + '</b></td></tr>';
+        }).join('');
+        return '<details class="rastreo"><summary><i class="fa-solid fa-magnifying-glass-dollar me-1"></i>Rastreo de ' + MESES[mes] +
+            ' por clave: de dónde sale lo que tiene cada clave</summary>' +
+            '<div class="tabla-claves mt-1"><table class="claves"><thead><tr><th>Clave</th><th class="num">Inicial del mes</th><th>Movimientos de adecuaciones en ' + MESES[mes] + '</th>' +
+            '<th class="num">Calendarizado</th><th class="num">Ya ministrado</th><th class="num">Por ministrar</th><th class="num">Recibe en este volante</th></tr></thead><tbody>' + filas +
+            '</tbody><tfoot><tr><td>Total del enlace</td><td class="num">' + dinero(t.ini) + '</td><td></td><td class="num">' + dinero(t.cal) + '</td><td class="num">' + dinero(t.min) +
+            '</td><td class="num">' + dinero(t.por) + '</td><td class="num">' + dinero(t.rec) + '</td></tr>' +
+            '<tr><td colspan="6" class="text-end">Volante</td><td class="num"><b>' + dinero(r.Importe) + '</b></td></tr>' +
+            '<tr><td colspan="6" class="text-end">' + (difR > 0 ? 'Faltante (el volante trae más que las claves)' : 'Sobrante (las claves traen más que el volante)') + '</td><td class="num text-danger"><b>' + dinero(Math.abs(difR)) + '</b></td></tr></tfoot></table></div>' +
+            '<div class="ayuda mt-1">Inicial + movimientos = calendarizado del mes. Calendarizado − ya ministrado = por ministrar. Los movimientos con <b>oficio sin marcar</b> son los primeros sospechosos: ' +
+            'un traspaso dentro del enlace se cubre marcando su oficio; uno que saca recurso a otro enlace explica un faltante.</div></details>';
     }
 
     function pintarTotal() {
@@ -311,7 +396,7 @@
             sr += r.Importe;
             var s = (r.Claves || []).reduce(function (t, c) { return t + (Number(c.Importe) || 0); }, 0);
             if (cent(s) !== cent(r.Importe)) err.push('Renglón ' + r.Renglon + ': las claves suman ' + dinero(s) + ' y el volante dice ' + dinero(r.Importe) + '.');
-            (r.Claves || []).forEach(function (c) { if (cent(c.Importe) > cent(c.Propuesto)) err.push('La clave ' + c.Clave + ' pasa de lo disponible (' + dinero(c.Propuesto) + ').'); });
+            (r.Claves || []).forEach(function (c) { if (cent(c.Importe) > cent(c.Propuesto)) err.push('La clave ' + c.Clave + ' pasa de lo por ministrar con el oficio ' + (c.NumOficio || '') + ' (' + dinero(c.Propuesto) + ').'); });
         });
         if (cent(sr) !== cent(imp)) err.push('La suma de los renglones (' + dinero(sr) + ') no es igual al importe del volante (' + dinero(imp) + ').');
         m.Errores = err; m.Cuadra = err.length === 0;
@@ -329,7 +414,6 @@
             var id = m && m.Id, est = m && m.EstatusId, vol = m && m.TieneVolante;
             m = r; m.Id = id || null; m.EstatusId = est || 1; m.TieneVolante = vol;
             buscada = true;
-            if (r.FuenteTipo) $id('cFuente').value = llaveDe(r);
             if (!$id('cMes').value && r.Mes) $id('cMes').value = r.Mes;
             Swal.close(); pintarResultado();
         }).catch(function (e) { alerta('warning', 'No se pudo buscar', esc(e.message)); })
@@ -338,7 +422,10 @@
 
     function datosParaGuardar() {
         var d = leer();
-        if (m && m.Renglones && buscada) d.Renglones.forEach(function (r, i) { var p = m.Renglones[i]; if (p && llave(p.Enlace) === llave(r.Enlace)) r.Claves = p.Claves || []; });
+        if (m && m.Renglones && buscada) d.Renglones.forEach(function (r, i) {
+            var p = m.Renglones[i];
+            if (p && llave(p.Enlace) === llave(r.Enlace)) { r.Claves = p.Claves || []; r.FuentesElegidas = p.FuentesElegidas || []; }
+        });
         return d;
     }
 
@@ -352,7 +439,8 @@
     function guardar(registrar) {
         if (ocupado) return;
         var d = datosParaGuardar();
-        if (!d.FuenteTipo) { alerta('warning', 'Falta el oficio', 'Busque las claves y elija el oficio con el que se ministra.'); return; }
+        var conOficio = d.FuenteTipo || d.Renglones.some(function (r) { return (r.FuentesElegidas || []).length || (r.Claves || []).length; });
+        if (!conOficio) { alerta('warning', 'Falta el oficio', 'Busque las claves y elija el oficio o los oficios con los que se ministra.'); return; }
         var p = registrar
             ? confirmar('¿Registrar la ministración?', 'Folio <b>' + esc(d.Folio) + '</b> por <b>' + dinero(d.Importe) + '</b>.<br/>Lo ministrado queda en el calendario de cada clave y ya no se puede editar (solo cancelar).', 'Registrar')
             : Promise.resolve(true);
@@ -375,14 +463,14 @@
     function eliminar() {
         confirmar('¿Eliminar el borrador?', 'Se borra el folio <b>' + esc(m.Folio) + '</b>. No afecta a ninguna clave.', 'Eliminar').then(function (ok) {
             if (!ok) return;
-            api('DELETE', API + m.Id).then(function () { window.location.href = 'Ministraciones.aspx'; })
+            api('POST', API + m.Id + '/eliminar').then(function () { window.location.href = 'Ministraciones.aspx'; })
                 .catch(function (e) { alerta('error', 'No se eliminó', esc(e.message)); });
         });
     }
 
     function cancelar() {
         var filas = [];
-        m.Renglones.forEach(function (r) { (r.Claves || []).forEach(function (c) { var q = Math.round(((Number(c.Importe) || 0) - (Number(c.Cancelado) || 0)) * 100) / 100; if (q > 0) filas.push({ Id: c.Id, Clave: c.Clave, Queda: q }); }); });
+        m.Renglones.forEach(function (r) { (r.Claves || []).forEach(function (c) { var q = Math.round(((Number(c.Importe) || 0) - (Number(c.Cancelado) || 0)) * 100) / 100; if (q > 0) filas.push({ Id: c.Id, Clave: c.Clave, Oficio: oficioDeClave(c), Queda: q }); }); });
         Swal.fire({
             title: 'Cancelar ministración ' + esc(m.Folio),
             width: 760,
@@ -390,7 +478,7 @@
                 '<div class="form-check"><input class="form-check-input" type="radio" name="tc" id="tcTotal" checked /><label class="form-check-label" for="tcTotal">Cancelación total (' + dinero(filas.reduce(function (t, c) { return t + c.Queda; }, 0)) + ')</label></div>' +
                 '<div class="form-check"><input class="form-check-input" type="radio" name="tc" id="tcParcial" /><label class="form-check-label" for="tcParcial">Cancelación parcial: solo algunas claves</label></div>' +
                 '<div id="tcClaves" style="display:none; max-height:260px; overflow:auto;" class="mt-2"><table class="claves"><thead><tr><th>Clave</th><th class="num">Le queda</th><th class="num">Cancelar</th></tr></thead><tbody>' +
-                filas.map(function (c) { return '<tr><td class="mono">' + esc(c.Clave) + '</td><td class="num">' + dinero(c.Queda) + '</td><td class="num"><input type="number" step="0.01" min="0" max="' + c.Queda + '" class="form-control form-control-sm tc-imp" data-id="' + c.Id + '" style="width:120px;display:inline-block;" /></td></tr>'; }).join('') +
+                filas.map(function (c) { return '<tr><td class="mono">' + esc(c.Clave) + (c.Oficio ? '<div class="text-xs text-muted">' + esc(c.Oficio) + '</div>' : '') + '</td><td class="num">' + dinero(c.Queda) + '</td><td class="num"><input type="number" step="0.01" min="0" max="' + c.Queda + '" class="form-control form-control-sm tc-imp" data-id="' + c.Id + '" style="width:120px;display:inline-block;" /></td></tr>'; }).join('') +
                 '</tbody></table></div>' +
                 '<label class="form-label text-xs mt-2 mb-0">Motivo *</label><textarea id="tcMotivo" class="form-control form-control-sm" rows="2"></textarea>' +
                 '<div class="ayuda mt-1">Lo cancelado vuelve a quedar disponible en el mes de cada clave.</div></div>',
@@ -429,7 +517,7 @@
         $id('filasRenglones').addEventListener('click', function (e) {
             var b = e.target.closest('.quitar'); if (!b) return;
             if (document.querySelectorAll('#filasRenglones tr').length === 1) return;
-            b.closest('tr').remove(); numerar(); buscada = false; pintarResultado();
+            b.closest('tr').remove(); numerar(); ajustarAuto(); contarRenglones(); buscada = false; pintarResultado();
         });
         $id('filasRenglones').addEventListener('input', function (e) {
             var t = e.target;
@@ -441,6 +529,10 @@
                 if (max && t.value.length >= max && e.inputType !== 'deleteContentBackward') siguiente(t);
             }
             if (t.classList.contains('desc')) t.removeAttribute('data-auto');
+            if (t.classList.contains('imp')) {
+                if (t.getAttribute('data-auto') === '1') { t.removeAttribute('data-auto'); t.title = ''; }   // lo escribió a mano: ya no sigue al volante
+                else ajustarAuto();
+            }
             contarRenglones(); if (buscada) { buscada = false; pintarResultado(); }
         });
         $id('filasRenglones').addEventListener('keydown', function (e) {
@@ -456,7 +548,7 @@
             }
         });
         $id('filasRenglones').addEventListener('focusin', function (e) { if (e.target.matches('[data-s], .imp')) e.target.select(); });
-        $id('cImporte').addEventListener('input', function () { contarRenglones(); pintarTotal(); });
+        $id('cImporte').addEventListener('input', function () { ajustarAuto(); contarRenglones(); pintarTotal(); });
         $id('cFolio').addEventListener('input', function () {
             var f = formatoFolio(this.value);
             if (f !== this.value) this.value = f;
@@ -476,12 +568,26 @@
             if (t && !$id('cTipoDesc').value) $id('cTipoDesc').value = t.Descripcion || '';
         });
         $id('cEjercicio').addEventListener('change', function () { cargarFuentes(); pintarFolio(); buscada = false; pintarResultado(); });
-        $id('cMes').addEventListener('change', function () { buscada = false; pintarResultado(); });
-        $id('cFuente').addEventListener('change', function () { if (buscada) buscar(); });
+        $id('cMes').addEventListener('change', function () { buscada = false; pintarFolio(); pintarResultado(); });
+        // Cambiar el modo (automático / acumulado / un oficio) quita lo marcado a mano
+        $id('cFuente').addEventListener('change', function () { marcas = {}; if (buscada) buscar(); });
         $id('btnBuscar').addEventListener('click', buscar);
+        // Marcar o desmarcar oficios de un renglón: el renglón suma lo de todos los marcados
         $id('resultado').addEventListener('click', function (e) {
-            var f = e.target.closest('.fuente'); if (!f || !editable()) return;
-            $id('cFuente').value = f.getAttribute('data-f'); buscar();
+            if (!editable() || !m) return;
+            var f = e.target.closest('.fuente'), t = e.target.closest('.todos-oficios');
+            if (!f && !t) return;
+            var r = m.Renglones[parseInt((f || t).closest('.renglon-card').getAttribute('data-r'), 10)];
+            var sel;
+            if (t) sel = (r.Fuentes || []).map(function (x) { return fuenteLlave(x.Fuente); });
+            else {
+                var k = f.getAttribute('data-f');
+                sel = (r.FuentesElegidas || []).slice();
+                var i = sel.indexOf(k);
+                if (i >= 0) sel.splice(i, 1); else sel.push(k);
+            }
+            marcas[llaveRenglon(r.Enlace, r.Importe)] = sel;
+            buscar();
         });
         $id('resultado').addEventListener('change', function (e) {
             var i = e.target.closest('.in-clave'); if (!i) return;

@@ -54,6 +54,13 @@ namespace SIAP.Models
         public string ArchivoPdf { get; set; }
         /// <summary>Solo para importación: 2 = en trámite, 3 = registrada. La captura manual siempre queda en formulación.</summary>
         public int? EstatusDestino { get; set; }
+        /// <summary>
+        /// Cancelación de ministración cuyo recurso usa esta adecuación (traspaso compensado ET o reducción líquida ER).
+        /// Lo que cede es virtual (ya salió con la cancelación) y la adecuación debe ser por el total de la cancelación.
+        /// </summary>
+        public int? CancelacionId { get; set; }
+        /// <summary>Si no viene CancelacionId: número del documento de cancelación (p. ej. 21111206OM10008).</summary>
+        public string NumCancelacion { get; set; }
         public List<MovimientoAdecuacion> Movimientos { get; set; } = new List<MovimientoAdecuacion>();
     }
 
@@ -79,6 +86,10 @@ namespace SIAP.Models
         public bool TienePdf { get; set; }
         public DateTime? FechaOficio { get; set; }
         public bool OficioTieneCaratula { get; set; }
+        /// <summary>Cancelación de ministración de la que sale el recurso (traspaso compensado o reducción líquida).</summary>
+        public int? CancelacionId { get; set; }
+        public string NumCancelacion { get; set; }
+        public decimal? ImporteCancelacion { get; set; }
         public List<MovimientoAdecuacion> Movimientos { get; set; } = new List<MovimientoAdecuacion>();
     }
 

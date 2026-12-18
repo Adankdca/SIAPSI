@@ -108,14 +108,25 @@ namespace SIAP.Models
         public string Oficio { get; set; }
     }
 
-    /// <summary>Un mes del calendario de la clave.</summary>
+    /// <summary>
+    /// Un mes del calendario de la clave (vista vw_disponible_clave_mes, script 16):
+    ///   Ministrado   = lo que llegó con los volantes del mes (sin restar cancelaciones)
+    ///   PorMinistrar = Calendarizado − (Ministrado − Cancelado)
+    ///   Disponible   = Ministrado − (Cancelado + Gasto)
+    /// Comprometido y Pagado son informativos (salen del módulo de gastos).
+    /// </summary>
     public class MesClaveDto
     {
         public int Mes { get; set; }
         public string Nombre { get; set; }
         public decimal Calendarizado { get; set; }
         public decimal Ministrado { get; set; }
-        /// <summary>Calendarizado − ministrado del mes (los apartados no tienen mes todavía).</summary>
+        public decimal Cancelado { get; set; }
+        public decimal PorMinistrar { get; set; }
+        public decimal Gasto { get; set; }
+        public decimal Comprometido { get; set; }
+        public decimal Pagado { get; set; }
+        /// <summary>Ministrado − (Cancelado + Gasto).</summary>
         public decimal Disponible { get; set; }
         public bool EsMesActual { get; set; }
     }
@@ -127,6 +138,8 @@ namespace SIAP.Models
         public int Mes { get; set; }
         public decimal Importe { get; set; }
         public string Estatus { get; set; }
+        /// <summary>Oficio con el que recibió la clave en ese volante.</summary>
+        public string NumOficio { get; set; }
         public string Concepto { get; set; }
         public System.DateTime? Fecha { get; set; }
     }
@@ -180,8 +193,9 @@ namespace SIAP.Models
     /// <summary>
     /// Detalle de una clave. Los importes cuadran así:
     ///   Modificado = Aprobado + Aumentos − Disminuciones
-    ///   Modificado = Ministrado + Apartado + Disponible + PorLiberar
-    ///   (Liberado = suma de los meses = Ministrado + Apartado + Disponible)
+    ///   Modificado = Ministrado + Apartado + PorMinistrar + PorLiberar
+    ///   (Liberado = suma de los meses = Ministrado + Apartado + PorMinistrar; Ministrado es lo neto)
+    ///   Disponible = Ministrado − Gasto  (= lo ministrado − (cancelado + gastos))
     /// </summary>
     public class DetalleClaveDto
     {
@@ -194,9 +208,16 @@ namespace SIAP.Models
         public decimal Modificado { get; set; }
         public decimal Liberado { get; set; }
         public decimal PorLiberar { get; set; }
+        /// <summary>Lo ministrado neto (sin lo cancelado).</summary>
         public decimal Ministrado { get; set; }
+        public decimal Cancelado { get; set; }
         public decimal Apartado { get; set; }
+        /// <summary>Liberado − ministrado − apartado: lo que falta que llegue.</summary>
+        public decimal PorMinistrar { get; set; }
+        /// <summary>Ministrado − (cancelado + gastos): lo que se tiene para gastar.</summary>
         public decimal Disponible { get; set; }
+        public decimal Gasto { get; set; }
+        public decimal Comprometido { get; set; }
         public decimal Devengado { get; set; }
         public decimal Pagado { get; set; }
         public int MesActual { get; set; }

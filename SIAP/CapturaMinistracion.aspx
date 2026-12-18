@@ -54,6 +54,16 @@
         .fuente.elegida { border-color: #9F2241; background: #fbeef1; }
         .fuente.coincide { box-shadow: 0 0 0 2px #235B4E inset; }
         .fuente b { font-variant-numeric: tabular-nums; }
+        .fuente .fa-square-check { color: #9F2241; }
+        .todos-oficios { cursor: pointer; text-decoration: underline; }
+        .diag li.MOVIMIENTO, .diag li.SALE, .diag li.ENTRA { font-weight: 600; }
+        details.rastreo { margin-top: .5rem; }
+        details.rastreo summary { cursor: pointer; font-weight: 700; color: #9F2241; font-size: .78rem; }
+        .rm { font-size: .72rem; padding: .1rem 0; border-bottom: 1px dashed #eee; white-space: normal; }
+        .rm.neg b { color: #b3122f; } .rm.pos b { color: #235B4E; }
+        .rm.sin-marcar { background: #fff6e5; }
+        .rm-c { font-size: .66rem; color: #6c757d; font-family: Consolas, monospace; white-space: normal; }
+        .etq-sm { font-size: .6rem; background: #BC955C; color: #fff; border-radius: .6rem; padding: .05rem .4rem; }
         table.claves { width: 100%; font-size: .74rem; }
         table.claves th { font-size: .62rem; text-transform: uppercase; color: #777; font-weight: 700; padding: .3rem; border-bottom: 1px solid #e9ecef; position: sticky; top: 0; background: #fff; }
         table.claves td { padding: .25rem .3rem; border-bottom: 1px solid #f5f5f5; }
@@ -72,6 +82,7 @@
         .pie-captura { position: sticky; bottom: 0; z-index: 6; background: rgba(255,255,255,.97); border-top: 1px solid #eee; }
         .solo-lectura input, .solo-lectura select, .solo-lectura textarea { pointer-events: none; background: #f6f6f6 !important; }
         .btn-mini { padding: .1rem .4rem; font-size: .7rem; margin: 0; }
+        #filasRenglones .imp[data-auto="1"] { background: #f7f3ec; }
     </style>
     <script src="assets/js/SesionExpirada.js"></script>
 </head>
@@ -138,20 +149,21 @@
             <!-- 3. Oficio y búsqueda -->
             <div class="glass-card p-3 mb-3" id="cardBuscar">
                 <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-                    <h6 class="sec-titulo mb-0"><span class="paso">3</span>Oficio y claves que reciben</h6>
+                    <h6 class="sec-titulo mb-0"><span class="paso">3</span>Oficio(s) y claves que reciben</h6>
                 </div>
                 <div class="row g-2 align-items-end">
-                    <div class="col-md-6"><label class="form-label text-xs mb-0">Oficio con el que se ministra</label>
-                        <select class="form-select form-select-sm" id="cFuente"><option value="">Que el sistema lo identifique (el que cuadre con el volante)</option></select></div>
+                    <div class="col-md-6"><label class="form-label text-xs mb-0">Oficio(s) con los que se ministra</label>
+                        <select class="form-select form-select-sm" id="cFuente"><option value="">Automático: el oficio o los oficios que cuadran con el volante</option></select></div>
                     <div class="col-md-6 d-flex gap-2">
                         <button type="button" class="btn btn-sm text-white mb-0" style="background:#9F2241;" id="btnBuscar"><i class="fa-solid fa-magnifying-glass me-1"></i>Buscar claves</button>
-                        <span class="ayuda align-self-center">Trae todas las claves de cada enlace con lo <b>disponible del mes</b> que puso ese oficio.</span>
+                        <span class="ayuda align-self-center">Trae todas las claves de cada enlace con lo <b>por ministrar del mes</b> de cada oficio. Un volante puede juntar varios oficios: en cada renglón se marcan uno o varios.</span>
                     </div>
                 </div>
                 <div id="mensajes"></div>
                 <div id="resultado" class="mt-3"></div>
             </div>
         </div>
+        <div id="historial" class="px-3 pb-3" style="display:none;"></div>
         <div class="pie-captura p-2 px-3 d-flex flex-wrap justify-content-end gap-2 align-items-center" id="pie">
             <span class="contador me-auto" id="contTotal"></span>
             <button type="button" class="btn btn-sm btn-outline-danger mb-0" id="btnEliminar" style="display:none;">Eliminar borrador</button>
@@ -164,6 +176,7 @@
     <script src="assets/js/core/popper.min.js"></script>
     <script src="assets/js/core/bootstrap.min.js"></script>
     <script src="assets/js/SweetAlert2/plugins/sweetAlert2/sweetalert2.all.min.js"></script>
-    <script src="assets/js/CapturaMinistracion.js?v=2"></script>
+    <script src="assets/js/Historial.js?v=1"></script>
+    <script src="assets/js/CapturaMinistracion.js?v=7"></script>
 </body>
 </html>

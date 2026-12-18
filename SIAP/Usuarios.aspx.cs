@@ -54,7 +54,10 @@ namespace SIAP
                             a.VerPresupuesto,
                             a.VerAdecuaciones,
                             a.VerMinistraciones,
-                            a.VerCatalogos
+                            a.VerCatalogos" + (UsuarioRepository.PermisosNuevos() ? @",
+                            a.VerCancelaciones,
+                            a.CancelarAdecuaciones" : @",
+                            a.VerMinistraciones AS VerCancelaciones") + @"
                         FROM usuarios u
                         LEFT JOIN usuarios_accesos a ON u.Id = a.UsuarioId
                         WHERE u.Id = @Id;
@@ -75,6 +78,8 @@ namespace SIAP
                         chkVerAdecuaciones.Checked = user.VerAdecuaciones;
                         chkVerMinistraciones.Checked = user.VerMinistraciones;
                         chkVerCatalogos.Checked = user.VerCatalogos;
+                        chkVerCancelaciones.Checked = user.VerCancelaciones;
+                        chkCancelarAdecuaciones.Checked = user.CancelarAdecuaciones;
 
                         ScriptManager.RegisterStartupScript(this, GetType(), "mostrarModal", "window.addEventListener('load', function() { mostrarModal(); });", true);
                     }
@@ -146,18 +151,9 @@ namespace SIAP
                         string insertUser = "INSERT INTO usuarios (Usuario, PasswordHash, NombreCompleto, Rol, Activo) VALUES (@User, @Pass, @Nombre, @Rol, @Activo); SELECT CAST(SCOPE_IDENTITY() AS INT);";
                         int newId = db.QuerySingle<int>(insertUser, new { User = username, Pass = password, Nombre = nombre, Rol = rol, Activo = activo });
 
-                        string insertAcceso = "INSERT INTO usuarios_accesos (UsuarioId, VerDashboard, VerPresupuesto, VerAdecuaciones, VerMinistraciones, VerCatalogos) VALUES (@Id, @D, @P, @A, @M, @C)";
-                        db.Execute(insertAcceso, new 
-                        { 
-                            Id = newId, 
-                            D = rol == "Administrador" ? true : chkVerDashboard.Checked,
-                            P = rol == "Administrador" ? true : chkVerPresupuesto.Checked,
-                            A = rol == "Administrador" ? true : chkVerAdecuaciones.Checked,
-                            M = rol == "Administrador" ? true : chkVerMinistraciones.Checked,
-                            C = rol == "Administrador" ? true : chkVerCatalogos.Checked
-                        });
+                        GuardarAccesos(db, newId, rol);
 
-                        new UsuarioRepository().RegistrarLog(Convert.ToInt32(Session["UsuarioId"]), "Usuarios", "Crear", string.Format("Usuario Creado: {0}", username));
+                        new UsuarioRepository().RegistrarLog(Convert.ToInt32(Session["UsuarioId"]), "Usuarios", "Crear", string.Format("Usuario Creado: {0} ({1}){2}", username, rol, chkCancelarAdecuaciones.Checked && rol != "Administrador" ? ", puede cancelar adecuaciones" : ""));
                         MostrarMensaje("success", "Usuario creado con éxito.");
                     }
                     else // Actualizar
@@ -173,18 +169,9 @@ namespace SIAP
 
                         // Borrar y reinsertar accesos o actualizar
                         db.Execute("DELETE FROM usuarios_accesos WHERE UsuarioId = @Id", new { Id = id });
-                        string insertAcceso = "INSERT INTO usuarios_accesos (UsuarioId, VerDashboard, VerPresupuesto, VerAdecuaciones, VerMinistraciones, VerCatalogos) VALUES (@Id, @D, @P, @A, @M, @C)";
-                        db.Execute(insertAcceso, new 
-                        { 
-                            Id = id, 
-                            D = rol == "Administrador" ? true : chkVerDashboard.Checked,
-                            P = rol == "Administrador" ? true : chkVerPresupuesto.Checked,
-                            A = rol == "Administrador" ? true : chkVerAdecuaciones.Checked,
-                            M = rol == "Administrador" ? true : chkVerMinistraciones.Checked,
-                            C = rol == "Administrador" ? true : chkVerCatalogos.Checked
-                        });
+                        GuardarAccesos(db, id, rol);
 
-                        new UsuarioRepository().RegistrarLog(Convert.ToInt32(Session["UsuarioId"]), "Usuarios", "Actualizar", string.Format("Usuario Modificado: {0}", username));
+                        new UsuarioRepository().RegistrarLog(Convert.ToInt32(Session["UsuarioId"]), "Usuarios", "Actualizar", string.Format("Usuario Modificado: {0} ({1}){2}", username, rol, chkCancelarAdecuaciones.Checked && rol != "Administrador" ? ", puede cancelar adecuaciones" : ""));
                         MostrarMensaje("success", "Usuario actualizado con éxito.");
                     }
 
@@ -195,6 +182,28 @@ namespace SIAP
             {
                 MostrarMensaje("error", "Error: " + ex.Message.Replace("'", ""));
             }
+        }
+
+        /// <summary>Permisos del usuario. El Administrador tiene todos. VerCancelaciones y CancelarAdecuaciones son del script 18.</summary>
+        private void GuardarAccesos(SqlConnection db, int id, string rol)
+        {
+            bool admin = rol == "Administrador";
+            var p = new
+            {
+                Id = id,
+                D = admin || chkVerDashboard.Checked,
+                P = admin || chkVerPresupuesto.Checked,
+                A = admin || chkVerAdecuaciones.Checked,
+                M = admin || chkVerMinistraciones.Checked,
+                C = admin || chkVerCatalogos.Checked,
+                X = admin || chkVerCancelaciones.Checked,
+                CA = admin || chkCancelarAdecuaciones.Checked
+            };
+            if (UsuarioRepository.PermisosNuevos())
+                db.Execute("INSERT INTO usuarios_accesos (UsuarioId, VerDashboard, VerPresupuesto, VerAdecuaciones, VerMinistraciones, VerCatalogos, VerCancelaciones, CancelarAdecuaciones) " +
+                           "VALUES (@Id, @D, @P, @A, @M, @C, @X, @CA)", p);
+            else
+                db.Execute("INSERT INTO usuarios_accesos (UsuarioId, VerDashboard, VerPresupuesto, VerAdecuaciones, VerMinistraciones, VerCatalogos) VALUES (@Id, @D, @P, @A, @M, @C)", p);
         }
 
         private void MostrarMensaje(string tipo, string msj)

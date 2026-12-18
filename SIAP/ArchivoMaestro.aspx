@@ -193,6 +193,6 @@
     <script src="assets/js/core/bootstrap.min.js"></script>
     <script src="assets/js/plugins/chartjs.min.js"></script>
     <script src="assets/js/SweetAlert2/plugins/sweetAlert2/sweetalert2.all.min.js"></script>
-    <script src="assets/js/ArchivoMaestro.js?v=2"></script>
+    <script src="assets/js/ArchivoMaestro.js?v=3"></script>
 </body>
 </html>

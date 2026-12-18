@@ -129,6 +129,24 @@ namespace SIAP
         protected global::System.Web.UI.WebControls.CheckBox chkVerCatalogos;
 
         /// <summary>
+        /// Control chkVerCancelaciones.
+        /// </summary>
+        /// <remarks>
+        /// Campo generado automáticamente.
+        /// Para modificarlo, mueva la declaración del campo del archivo del diseñador al archivo de código subyacente.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.CheckBox chkVerCancelaciones;
+
+        /// <summary>
+        /// Control chkCancelarAdecuaciones.
+        /// </summary>
+        /// <remarks>
+        /// Campo generado automáticamente.
+        /// Para modificarlo, mueva la declaración del campo del archivo del diseñador al archivo de código subyacente.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.CheckBox chkCancelarAdecuaciones;
+
+        /// <summary>
         /// Control btnGuardar.
         /// </summary>
         /// <remarks>

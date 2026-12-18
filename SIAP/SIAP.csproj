@@ -207,6 +207,18 @@
   <ItemGroup>
     <Content Include="Adecuaciones.aspx" />
     <Content Include="ArchivoMaestro.aspx" />
+    <Content Include="Reportes.aspx" />
+    <Content Include="Cancelaciones.aspx" />
+    <Content Include="CapturaCancelacion.aspx" />
+    <Content Include="assets\js\Cancelaciones.js" />
+    <Content Include="assets\js\Historial.js" />
+    <Content Include="assets\js\CapturaCancelacion.js" />
+    <Content Include="ReporteAnaliticoMinistraciones.aspx" />
+    <Content Include="assets\css\siap-menu.css" />
+    <Content Include="assets\js\TablaDinamica.js" />
+    <Content Include="assets\js\ReporteAnaliticoMinistraciones.js" />
+    <Content Include="assets\js\plugins\jspdf\jspdf.umd.min.js" />
+    <Content Include="assets\js\plugins\jspdf\jspdf.plugin.autotable.min.js" />
     <Content Include="assets\js\MinistracionesLista.js" />
     <Content Include="assets\js\CapturaMinistracion.js" />
     <Content Include="CapturaMinistracion.aspx" />
@@ -472,6 +484,42 @@
     <Compile Include="Services\Adecuaciones\AdecuacionCalculo.cs" />
     <Compile Include="Services\Adecuaciones\AdecuacionKardex.cs" />
     <Compile Include="Controllers\MinistracionMotorController.cs" />
+    <Compile Include="Controllers\ReportesController.cs" />
+    <Compile Include="Controllers\CancelacionesController.cs" />
+    <Compile Include="Controllers\HistorialController.cs" />
+    <Compile Include="Models\CancelacionModels.cs" />
+    <Compile Include="Services\Ministraciones\CancelacionMinistracionService.cs" />
+    <Compile Include="Services\Ministraciones\LectorCancelacionPdf.cs" />
+    <Compile Include="Cancelaciones.aspx.cs">
+      <DependentUpon>Cancelaciones.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="Cancelaciones.aspx.designer.cs">
+      <DependentUpon>Cancelaciones.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="CapturaCancelacion.aspx.cs">
+      <DependentUpon>CapturaCancelacion.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="CapturaCancelacion.aspx.designer.cs">
+      <DependentUpon>CapturaCancelacion.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="Models\ReporteModels.cs" />
+    <Compile Include="Services\Reportes\ReporteTablaService.cs" />
+    <Compile Include="Reportes.aspx.cs">
+      <DependentUpon>Reportes.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="Reportes.aspx.designer.cs">
+      <DependentUpon>Reportes.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ReporteAnaliticoMinistraciones.aspx.cs">
+      <DependentUpon>ReporteAnaliticoMinistraciones.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ReporteAnaliticoMinistraciones.aspx.designer.cs">
+      <DependentUpon>ReporteAnaliticoMinistraciones.aspx</DependentUpon>
+    </Compile>
     <Compile Include="Models\MinistracionModels.cs" />
     <Compile Include="Services\Ministraciones\MinistracionMotorService.cs" />
     <Compile Include="Services\Ministraciones\MinistracionCalculo.cs" />

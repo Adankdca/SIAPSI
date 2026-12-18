@@ -2,6 +2,7 @@
    SIAP · 15 · Ministraciones: estructura nueva (detalle por clave)
    -------------------------------------------------------------------------------------
    Compatible con SQL Server 2012. Se puede ejecutar más de una vez (no duplica nada).
+   Se ejecuta sobre SIAP_DB (línea USE de abajo) y se detiene si la base no es la de SIAP.
 
    Crea:
      ministracion              encabezado del volante: folio, mes, tipo, importe, oficio (fuente), estatus
@@ -19,9 +20,19 @@
    Estatus de la ministración:  1 BORRADOR (no cuenta) · 2 REGISTRADA · 3 CANCELADA
    Fuente (oficio):  INICIAL = oficio del presupuesto inicial (carga) · ADECUACION = oficio de autorización
    ===================================================================================== */
+USE [SIAP_DB];   -- si en tu servidor la base se llama distinto, cambia este nombre
+GO
 SET NOCOUNT ON;
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
+GO
+-- Seguridad: si esta no es la base de SIAP, no se ejecuta nada de lo que sigue
+IF OBJECT_ID(N'dbo.presupuestocalendarizado', N'U') IS NULL
+BEGIN
+    DECLARE @db NVARCHAR(128) = DB_NAME();
+    RAISERROR(N'La base actual (%s) no tiene la tabla presupuestocalendarizado: no es la base de SIAP. No se ejecutó nada.', 16, 1, @db);
+    SET NOEXEC ON;
+END
 GO
 
 -------------------------------------------------------------------------- 1. Encabezado
@@ -132,16 +143,19 @@ END
 GO
 
 -------------------------------------------------------------------------- 5. Vista: lo ministrado por clave y mes
--- Solo cuentan las ministraciones REGISTRADAS (y una cancelada total ya tiene Cancelado = Importe).
+-- Ministrado = lo neto de las REGISTRADAS. MinistradoBruto y Cancelado incluyen las canceladas
+-- (el calendario de la clave muestra lo cancelado). Igual que en el script 16.
 IF OBJECT_ID(N'dbo.vw_ministrado_clave_mes', N'V') IS NOT NULL DROP VIEW dbo.vw_ministrado_clave_mes;
 GO
 CREATE VIEW dbo.vw_ministrado_clave_mes
 AS
 SELECT c.PresupuestoCalendarizadoId, c.ClavePresupuestal, m.Ejercicio, c.Mes,
-       SUM(c.Importe - c.Cancelado) AS Ministrado
+       SUM(CASE WHEN m.EstatusId = 2 THEN c.Importe - c.Cancelado ELSE 0 END) AS Ministrado,
+       SUM(c.Importe) AS MinistradoBruto,
+       SUM(c.Cancelado) AS Cancelado
 FROM dbo.ministracion_clave c
 JOIN dbo.ministracion m ON m.Id = c.MinistracionId
-WHERE m.EstatusId = 2
+WHERE m.EstatusId IN (2, 3)
 GROUP BY c.PresupuestoCalendarizadoId, c.ClavePresupuestal, m.Ejercicio, c.Mes;
 GO
 
@@ -162,3 +176,6 @@ UNION ALL SELECT N'ministracion_enlace', COUNT(*) FROM dbo.ministracion_enlace
 UNION ALL SELECT N'ministracion_clave', COUNT(*) FROM dbo.ministracion_clave
 UNION ALL SELECT N'ministracion_cancelacion', COUNT(*) FROM dbo.ministracion_cancelacion;
 SELECT CASE WHEN OBJECT_ID(N'dbo.vw_ministrado_clave_mes', N'V') IS NOT NULL THEN N'OK' ELSE N'FALTA' END AS Vista_vw_ministrado_clave_mes;
+GO
+SET NOEXEC OFF;
+GO

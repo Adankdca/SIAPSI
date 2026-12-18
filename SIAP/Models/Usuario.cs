@@ -17,6 +17,11 @@ namespace SIAP.Models
         public bool VerAdecuaciones { get; set; }
         public bool VerMinistraciones { get; set; }
         public bool VerCatalogos { get; set; }
+        public bool VerCancelaciones { get; set; }
+
+        // Facultades especiales
+        /// <summary>Puede cancelar adecuaciones en trámite o registradas (el Administrador siempre puede).</summary>
+        public bool CancelarAdecuaciones { get; set; }
     }
 
     public class LogEntry
@@ -28,5 +33,9 @@ namespace SIAP.Models
         public string Accion { get; set; }
         public string Detalle { get; set; }
         public DateTime Fecha { get; set; }
+        public string Entidad { get; set; }
+        public int? EntidadId { get; set; }
+        public string Documento { get; set; }
+        public string Ip { get; set; }
     }
 }

@@ -13,6 +13,9 @@ namespace SIAP.Services
     /// <summary>
     /// Archivo maestro: cómo están los recursos de cada clave (presupuestocalendarizado) en el ejercicio.
     /// El ministrado se toma del detalle por clave de las ministraciones registradas (vista vw_ministrado_clave_mes, script 15).
+    /// Comprometido, devengado (gastos) y pagado salen de vw_ejercido_clave_mes (script 16); Disponibilidad = Ministrado − Devengado.
+    /// Orden de las columnas: Aprobado, Modificado, Aumentos, Disminuciones, Por liberar, Liberado, Ministrado, Por ministrar,
+    /// Comprometido, Devengado, Pagado, Disponibilidad, Economías (y después los meses).
     /// </summary>
     public class ArchivoMaestroService
     {
@@ -29,12 +32,16 @@ namespace SIAP.Services
                    ISNULL(p.Septiembre,0) AS Septiembre, ISNULL(p.Octubre,0) AS Octubre, ISNULL(p.Noviembre,0) AS Noviembre, ISNULL(p.Diciembre,0) AS Diciembre,
                    ISNULL(p.Aumentos,0) AS Aumentos, ISNULL(p.Disminuciones,0) AS Disminuciones, ISNULL(p.Modificado,0) AS Modificado,
                    ISNULL(m.Ministrado,0) AS Ministrado,
-                   ISNULL(p.Devengado,0) AS Devengado, ISNULL(p.Pagado,0) AS Pagado, ISNULL(p.Disponibilidad,0) AS Disponibilidad,
+                   ISNULL(e.Comprometido,0) AS Comprometido,
+                   COALESCE(e.Gasto, p.Devengado, 0) AS Devengado, COALESCE(e.Pagado, p.Pagado, 0) AS Pagado,
+                   ISNULL(m.Ministrado,0) - COALESCE(e.Gasto, p.Devengado, 0) AS Disponibilidad,
                    ISNULL(p.Economias,0) AS Economias, p.Ejercicio,
                    ISNULL(r.PorRecibir,0) AS PorRecibir
             FROM dbo.presupuestocalendarizado p
             OUTER APPLY (SELECT SUM(x.Ministrado) AS Ministrado FROM dbo.vw_ministrado_clave_mes x
                          WHERE x.PresupuestoCalendarizadoId = p.Id AND x.Ejercicio = p.Ejercicio) m
+            OUTER APPLY (SELECT SUM(g.Comprometido) AS Comprometido, SUM(g.Gasto) AS Gasto, SUM(g.Pagado) AS Pagado FROM dbo.vw_ejercido_clave_mes g
+                         WHERE g.PresupuestoCalendarizadoId = p.Id AND g.Ejercicio = p.Ejercicio) e
             OUTER APPLY (SELECT SUM(f.PorLiberar + f.Enero + f.Febrero + f.Marzo + f.Abril + f.Mayo + f.Junio + f.Julio + f.Agosto
                                     + f.Septiembre + f.Octubre + f.Noviembre + f.Diciembre) AS PorRecibir
                          FROM dbo.presupuesto_afectaciones f WHERE f.PresupuestoCalendarizadoId = p.Id AND f.Estado = N'PENDIENTE') r
@@ -107,66 +114,76 @@ namespace SIAP.Services
             {
                 // ---------------------------------------------------------- Hoja 1: Archivo maestro
                 var ws = p.Workbook.Worksheets.Add("Archivo maestro");
-                string[] enc = { "Id", "ClavePresupuestal", "Aprobado", "PorLiberar", "Liberado", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-                                 "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre", "Aumentos", "Disminuciones", "Modificado",
-                                 "Ministrado", "Devengado", "Pagado", "Disponibilidad", "Economias", "Ejercicio", "PorMinistrar" };
-                int nc = enc.Length;
+                // Columnas en el orden acordado; después los meses (desglose del liberado) y el ejercicio.
+                // g: 0 = presupuesto (guinda), 1 = ejercido (verde), 2 = meses (dorado)
+                var cols = new List<Tuple<string, Func<MaestroFilaDto, object>, int>>
+                {
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Id", f => f.Id, -1),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("ClavePresupuestal", f => f.ClavePresupuestal, -1),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Aprobado", f => f.Aprobado, 0),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Modificado", f => f.Modificado, 0),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Aumentos", f => f.Aumentos, 0),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Disminuciones", f => f.Disminuciones, 0),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("PorLiberar", f => f.PorLiberar, 0),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Liberado", f => f.Liberado, 0),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Ministrado", f => f.Ministrado, 1),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("PorMinistrar", f => f.PorMinistrar, 1),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Comprometido", f => f.Comprometido, 1),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Devengado", f => f.Devengado, 1),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Pagado", f => f.Pagado, 1),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Disponibilidad", f => f.Disponibilidad, 1),
+                    Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Economias", f => f.Economias, 1)
+                };
+                var mesSel = new Func<MaestroFilaDto, decimal>[] { f => f.Enero, f => f.Febrero, f => f.Marzo, f => f.Abril, f => f.Mayo, f => f.Junio,
+                                                                   f => f.Julio, f => f.Agosto, f => f.Septiembre, f => f.Octubre, f => f.Noviembre, f => f.Diciembre };
+                for (int i = 0; i < 12; i++) { var sel = mesSel[i]; cols.Add(Tuple.Create<string, Func<MaestroFilaDto, object>, int>(Meses[i], f => sel(f), 2)); }
+                cols.Add(Tuple.Create<string, Func<MaestroFilaDto, object>, int>("Ejercicio", f => f.Ejercicio, -1));
+                int nc = cols.Count;
                 ws.Cells[1, 1].Value = "SECRETARÍA DE INFRAESTRUCTURA · SIAP";
                 ws.Cells[2, 1].Value = "ARCHIVO MAESTRO DEL PRESUPUESTO · EJERCICIO " + req.Anio;
                 ws.Cells[3, 1].Value = "Corte: " + datos.FechaCorte.ToString("dd/MM/yyyy HH:mm") + "  ·  Generó: " + (usuario ?? "") +
                                        "  ·  Claves: " + filas.Count + (string.IsNullOrWhiteSpace(req.Filtros) ? "" : "  ·  Filtros: " + req.Filtros);
-                ws.Cells[1, 1, 1, nc].Merge = true; ws.Cells[2, 1, 2, nc].Merge = true; ws.Cells[3, 1, 3, nc].Merge = true;
+                ws.Cells[1, 1, 1, 20].Merge = true; ws.Cells[2, 1, 2, 20].Merge = true; ws.Cells[3, 1, 3, 20].Merge = true;
                 ws.Cells[1, 1].Style.Font.Bold = true; ws.Cells[1, 1].Style.Font.Size = 12; ws.Cells[1, 1].Style.Font.Color.SetColor(guinda);
                 ws.Cells[2, 1].Style.Font.Bold = true; ws.Cells[2, 1].Style.Font.Size = 14;
                 ws.Cells[3, 1].Style.Font.Italic = true; ws.Cells[3, 1].Style.Font.Color.SetColor(Color.DimGray);
 
                 const int filaEnc = 5;
-                for (int c = 0; c < nc; c++) ws.Cells[filaEnc, c + 1].Value = enc[c];
-                var cab = ws.Cells[filaEnc, 1, filaEnc, nc];
-                cab.Style.Font.Bold = true; cab.Style.Font.Color.SetColor(Color.White);
-                cab.Style.Fill.PatternType = ExcelFillStyle.Solid; cab.Style.Fill.BackgroundColor.SetColor(guinda);
-                cab.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
-                // Grupos de columnas con otro tono: meses en dorado, ejercido en verde
-                var meses = ws.Cells[filaEnc, 6, filaEnc, 17]; meses.Style.Fill.BackgroundColor.SetColor(dorado);
-                var ejercido = ws.Cells[filaEnc, 21, filaEnc, 25]; ejercido.Style.Fill.BackgroundColor.SetColor(verde);
+                for (int c = 0; c < nc; c++)
+                {
+                    var h = ws.Cells[filaEnc, c + 1];
+                    h.Value = cols[c].Item1;
+                    h.Style.Font.Bold = true; h.Style.Font.Color.SetColor(Color.White);
+                    h.Style.Fill.PatternType = ExcelFillStyle.Solid; h.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                    h.Style.Fill.BackgroundColor.SetColor(cols[c].Item3 == 1 ? verde : cols[c].Item3 == 2 ? dorado : guinda);
+                }
 
                 int r = filaEnc + 1;
                 foreach (var f in filas)
                 {
-                    object[] v = { f.Id, f.ClavePresupuestal, f.Aprobado, f.PorLiberar, f.Liberado, f.Enero, f.Febrero, f.Marzo, f.Abril, f.Mayo, f.Junio,
-                                   f.Julio, f.Agosto, f.Septiembre, f.Octubre, f.Noviembre, f.Diciembre, f.Aumentos, f.Disminuciones, f.Modificado,
-                                   f.Ministrado, f.Devengado, f.Pagado, f.Disponibilidad, f.Economias, f.Ejercicio, f.PorMinistrar };
-                    for (int c = 0; c < nc; c++) ws.Cells[r, c + 1].Value = v[c];
+                    for (int c = 0; c < nc; c++) ws.Cells[r, c + 1].Value = cols[c].Item2(f);
                     r++;
                 }
                 int ultima = r - 1;
-                if (filas.Count > 0)
-                {
-                    ws.Cells[filaEnc + 1, 3, ultima, 25].Style.Numberformat.Format = formato;
-                    ws.Cells[filaEnc + 1, 27, ultima, 27].Style.Numberformat.Format = formato;
-                    ws.Cells[filaEnc + 1, 2, ultima, 2].Style.Font.Name = "Consolas";
-                }
+                if (filas.Count > 0) ws.Cells[filaEnc + 1, 2, ultima, 2].Style.Font.Name = "Consolas";
                 // Totales: SUBTOTAL(109, ...) suma solo lo visible, así se recalculan al filtrar en Excel
                 int filaTot = ultima + 1;
                 ws.Cells[filaTot, 2].Value = "TOTAL (" + filas.Count + " claves)";
-                for (int c = 3; c <= 25; c++)
+                for (int c = 1; c <= nc; c++)
                 {
+                    if (cols[c - 1].Item3 < 0) continue;
                     string col = Columna(c);
                     ws.Cells[filaTot, c].Formula = filas.Count == 0 ? "0" : "SUBTOTAL(109," + col + (filaEnc + 1) + ":" + col + ultima + ")";
+                    ws.Cells[filaEnc + 1, c, filaTot, c].Style.Numberformat.Format = formato;
+                    ws.Column(c).Width = 17;
                 }
-                ws.Cells[filaTot, 27].Formula = filas.Count == 0 ? "0" : "SUBTOTAL(109,AA" + (filaEnc + 1) + ":AA" + ultima + ")";
-                ws.Cells[filaTot, 27].Style.Numberformat.Format = formato;
-                var encPm = ws.Cells[filaEnc, 27]; encPm.Style.Fill.BackgroundColor.SetColor(verde);
                 var tot = ws.Cells[filaTot, 1, filaTot, nc];
                 tot.Style.Font.Bold = true; tot.Style.Fill.PatternType = ExcelFillStyle.Solid; tot.Style.Fill.BackgroundColor.SetColor(crema);
                 tot.Style.Border.Top.Style = ExcelBorderStyle.Thin; tot.Style.Border.Bottom.Style = ExcelBorderStyle.Double;
-                ws.Cells[filaTot, 3, filaTot, 25].Style.Numberformat.Format = formato;
 
                 if (filas.Count > 0) ws.Cells[filaEnc, 1, ultima, nc].AutoFilter = true;
                 ws.View.FreezePanes(filaEnc + 1, 3);
-                ws.Column(1).Width = 8; ws.Column(2).Width = 66;
-                for (int c = 3; c <= 25; c++) ws.Column(c).Width = 17;
-                ws.Column(26).Width = 10; ws.Column(27).Width = 17;
+                ws.Column(1).Width = 8; ws.Column(2).Width = 66; ws.Column(nc).Width = 10;
 
                 // ---------------------------------------------------------- Hoja 2: Resumen
                 var rs = p.Workbook.Worksheets.Add("Resumen");
@@ -180,15 +197,17 @@ namespace SIAP.Services
                 var conceptos = new List<Tuple<string, decimal, string>>
                 {
                     Tuple.Create("Aprobado", S(f => f.Aprobado), "Presupuesto inicial"),
+                    Tuple.Create("Modificado", modificado, "Aprobado + aumentos − disminuciones"),
                     Tuple.Create("Aumentos", S(f => f.Aumentos), "Por adecuaciones registradas"),
                     Tuple.Create("Disminuciones", S(f => f.Disminuciones), "Por adecuaciones"),
-                    Tuple.Create("Modificado", modificado, "Aprobado + aumentos − disminuciones"),
-                    Tuple.Create("Liberado (calendarizado en meses)", S(f => f.Liberado), "% del modificado"),
                     Tuple.Create("Por liberar", S(f => f.PorLiberar), "% del modificado"),
+                    Tuple.Create("Liberado (calendarizado en meses)", S(f => f.Liberado), "% del modificado"),
                     Tuple.Create("Ministrado", S(f => f.Ministrado), "% del modificado"),
+                    Tuple.Create("Por ministrar", S(f => f.PorMinistrar), "Liberado − ministrado"),
+                    Tuple.Create("Comprometido", S(f => f.Comprometido), "% del modificado"),
                     Tuple.Create("Devengado", S(f => f.Devengado), "% del modificado"),
                     Tuple.Create("Pagado", S(f => f.Pagado), "% del modificado"),
-                    Tuple.Create("Disponibilidad", S(f => f.Disponibilidad), "Modificado − devengado"),
+                    Tuple.Create("Disponibilidad", S(f => f.Disponibilidad), "Ministrado − devengado"),
                     Tuple.Create("Economías", S(f => f.Economias), ""),
                     Tuple.Create("Por recibir (adecuaciones en trámite)", S(f => f.PorRecibir), "Aún no se puede ministrar")
                 };

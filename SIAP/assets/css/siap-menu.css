@@ -1,0 +1,45 @@
+/* SIAP · Menú principal y páginas índice (Reportes). Paleta institucional. */
+body.siap-menu { background: #f3f0e9 !important; font-family: "Open Sans", system-ui, sans-serif; color: #1f2a2e; min-height: 100vh; margin: 0; }
+.sm-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+          background: linear-gradient(100deg, #4a0d25 0%, #691C32 45%, #9F2241 100%); color: #fff; padding: .85rem 2rem; box-shadow: 0 4px 18px rgba(74,13,37,.25); }
+.sm-marca { display: flex; align-items: center; gap: .85rem; }
+.sm-logo { width: 46px; height: 46px; border-radius: 12px; background: rgba(255,255,255,.12); border: 1px solid rgba(221,201,163,.55);
+           display: flex; align-items: center; justify-content: center; color: #DDC9A3; font-size: 1.3rem; text-decoration: none; }
+.sm-logo:hover { color: #fff; }
+.sm-inst { font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; color: #DDC9A3; font-weight: 700; }
+.sm-sis { font-size: 1.15rem; font-weight: 700; line-height: 1.2; }
+.sm-sis small { font-weight: 400; font-size: .78rem; opacity: .8; margin-left: .35rem; }
+.sm-usuario { display: flex; align-items: center; gap: .6rem; }
+.sm-quien { text-align: right; line-height: 1.15; }
+.sm-quien b { display: block; font-size: .85rem; }
+.sm-quien span { font-size: .68rem; color: #DDC9A3; text-transform: uppercase; letter-spacing: .08em; }
+.sm-avatar { width: 38px; height: 38px; border-radius: 50%; background: #DDC9A3; color: #4a0d25; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.sm-btn-top { display: inline-flex; align-items: center; border: 1px solid rgba(255,255,255,.35); color: #fff; border-radius: .6rem; padding: .38rem .7rem; font-size: .76rem; text-decoration: none; background: transparent; cursor: pointer; }
+.sm-btn-top:hover { background: rgba(255,255,255,.12); color: #fff; }
+.sm-main { max-width: 1280px; margin: 0 auto; padding: 1.8rem 2rem 3rem; }
+.sm-bienvenida { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.4rem; }
+.sm-bienvenida h1 { font-size: 1.45rem; font-weight: 700; margin: 0; color: #1f2a2e; }
+.sm-bienvenida p { margin: .2rem 0 0; color: #5f6b70; font-size: .85rem; }
+.sm-fecha { font-size: .78rem; color: #5f6b70; background: #fff; border: 1px solid #e6e0d4; border-radius: 2rem; padding: .3rem .85rem; }
+.sm-seccion { margin-bottom: 1.6rem; }
+.sm-sec-t { display: flex; align-items: center; gap: .75rem; font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: #691C32; font-weight: 700; margin: 0 0 .75rem; }
+.sm-sec-t::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, #BC955C, rgba(188,149,92,0)); }
+.sm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: .85rem; }
+.sm-mod { display: flex; align-items: center; gap: .9rem; background: #fff; border: 1px solid #e6e0d4; border-radius: .9rem; padding: 1rem 1.1rem;
+          text-decoration: none; color: inherit; transition: border-color .15s, box-shadow .15s, transform .15s; position: relative; min-height: 86px; }
+a.sm-mod:hover { border-color: #BC955C; box-shadow: 0 8px 22px rgba(105,28,50,.10); transform: translateY(-2px); color: inherit; }
+a.sm-mod:focus-visible { outline: 3px solid #BC955C; outline-offset: 2px; }
+.sm-ico { flex: 0 0 46px; height: 46px; border-radius: 11px; background: #f6edf0; color: #9F2241; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; }
+.sm-seccion:nth-of-type(2) .sm-ico { background: #e8f1ee; color: #235B4E; }
+.sm-seccion:nth-of-type(3) .sm-ico { background: #f6efe3; color: #8a6a35; }
+.sm-seccion:nth-of-type(4) .sm-ico { background: #eef0f1; color: #4b5458; }
+.sm-txt { flex: 1; min-width: 0; }
+.sm-txt b { display: block; font-size: .95rem; color: #1f2a2e; }
+.sm-txt small { display: block; font-size: .74rem; color: #5f6b70; line-height: 1.35; margin-top: .15rem; }
+.sm-ir { color: #c9bfae; font-size: .8rem; transition: color .15s, transform .15s; }
+a.sm-mod:hover .sm-ir { color: #9F2241; transform: translateX(3px); }
+.sm-off { opacity: .62; cursor: default; }
+.sm-etq { font-size: .6rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; color: #8a6a35; background: #f6efe3; border-radius: 1rem; padding: .15rem .5rem; white-space: nowrap; }
+.sm-vacio { font-size: .8rem; color: #5f6b70; }
+.sm-pie { text-align: center; font-size: .7rem; color: #8b9396; padding: 1rem; border-top: 1px solid #e6e0d4; max-width: 1280px; margin: 0 auto; }
+@media (max-width: 600px) { .sm-top, .sm-main { padding-left: 1rem; padding-right: 1rem; } .sm-quien { display: none; } }

@@ -87,6 +87,16 @@
                                             <i class="fa-solid fa-money-bill-transfer me-2 text-lg"></i> Ministraciones
                                         </a>
                                     </li>
+                                    <li class="nav-item" role="presentation">
+                                        <a class="nav-link mb-0 px-0 py-2 d-flex align-items-center justify-content-center fw-bold" data-bs-toggle="tab" href="#cancelaciones" role="tab" aria-controls="cancelaciones" aria-selected="false" style="border-radius: 0.75rem; transition: all 0.3s ease;">
+                                            <i class="fa-solid fa-ban me-2 text-lg"></i> Cancelaciones
+                                        </a>
+                                    </li>
+                                    <li class="nav-item" role="presentation">
+                                        <a class="nav-link mb-0 px-0 py-2 d-flex align-items-center justify-content-center fw-bold" data-bs-toggle="tab" href="#otros" role="tab" aria-controls="otros" aria-selected="false" style="border-radius: 0.75rem; transition: all 0.3s ease;">
+                                            <i class="fa-solid fa-list-check me-2 text-lg"></i> Otros movimientos
+                                        </a>
+                                    </li>
                                 </ul>
 
                                 <!-- Tab panes -->
@@ -180,6 +190,78 @@
                                                             </div>
                                                         </ItemTemplate>
                                                         <HeaderStyle CssClass="ps-4" />
+                                                    </asp:TemplateField>
+                                                    <asp:TemplateField HeaderText="Acción">
+                                                        <ItemTemplate><span class="badge badge-sm bg-gradient-info shadow-info"><%# Eval("Accion") %></span></ItemTemplate>
+                                                        <ItemStyle CssClass="align-middle text-center text-sm" />
+                                                    </asp:TemplateField>
+                                                    <asp:TemplateField HeaderText="Detalle">
+                                                        <ItemTemplate><span class="text-secondary text-xs"><%# Eval("Detalle") %></span></ItemTemplate>
+                                                        <ItemStyle CssClass="align-middle text-sm" />
+                                                    </asp:TemplateField>
+                                                </Columns>
+                                            </asp:GridView>
+                                        </div>
+                                    </div>
+                                    <!-- Pestaña Cancelaciones -->
+                                    <div class="tab-pane fade" id="cancelaciones" role="tabpanel" aria-labelledby="cancelaciones-tab">
+                                        <div class="table-responsive p-0" style="max-height: 500px; overflow-y: auto;">
+                                            <asp:GridView ID="gvCancelaciones" runat="server" UseAccessibleHeader="true" AutoGenerateColumns="False" CssClass="table table-hover table-rounded-header align-items-center mb-0" GridLines="None" HeaderStyle-CssClass="text-uppercase text-xxs font-weight-bolder header-guinda" ShowHeaderWhenEmpty="true" EmptyDataText="<div class='text-center p-4'><i class='fa-solid fa-folder-open text-muted mb-3' style='font-size: 2rem;'></i><p class='text-muted mb-0'>No hay registros de cancelaciones de ministración.</p></div>">
+                                                <Columns>
+                                                    <asp:TemplateField HeaderText="Fecha">
+                                                        <ItemTemplate><span class="text-secondary text-xs font-weight-bold"><%# Eval("Fecha", "{0:dd/MM/yyyy HH:mm}") %></span></ItemTemplate>
+                                                        <ItemStyle CssClass="align-middle text-center" />
+                                                    </asp:TemplateField>
+                                                    <asp:TemplateField HeaderText="Usuario">
+                                                        <ItemTemplate>
+                                                            <div class="d-flex px-3 py-1">
+                                                                <div class="avatar avatar-sm me-3 bg-gradient-dark shadow-sm d-flex align-items-center justify-content-center">
+                                                                    <i class="fa-solid fa-user-astronaut text-white"></i>
+                                                                </div>
+                                                                <div class="d-flex flex-column justify-content-center">
+                                                                    <h6 class="mb-0 text-sm font-weight-bold"><%# Eval("NombreUsuario") %></h6>
+                                                                </div>
+                                                            </div>
+                                                        </ItemTemplate>
+                                                        <HeaderStyle CssClass="ps-4" />
+                                                    </asp:TemplateField>
+                                                    <asp:TemplateField HeaderText="Acción">
+                                                        <ItemTemplate><span class="badge badge-sm bg-gradient-info shadow-info"><%# Eval("Accion") %></span></ItemTemplate>
+                                                        <ItemStyle CssClass="align-middle text-center text-sm" />
+                                                    </asp:TemplateField>
+                                                    <asp:TemplateField HeaderText="Detalle">
+                                                        <ItemTemplate><span class="text-secondary text-xs"><%# Eval("Detalle") %></span></ItemTemplate>
+                                                        <ItemStyle CssClass="align-middle text-sm" />
+                                                    </asp:TemplateField>
+                                                </Columns>
+                                            </asp:GridView>
+                                        </div>
+                                    </div>
+                                    <!-- Pestaña Otros movimientos -->
+                                    <div class="tab-pane fade" id="otros" role="tabpanel" aria-labelledby="otros-tab">
+                                        <div class="table-responsive p-0" style="max-height: 500px; overflow-y: auto;">
+                                            <asp:GridView ID="gvOtros" runat="server" UseAccessibleHeader="true" AutoGenerateColumns="False" CssClass="table table-hover table-rounded-header align-items-center mb-0" GridLines="None" HeaderStyle-CssClass="text-uppercase text-xxs font-weight-bolder header-guinda" ShowHeaderWhenEmpty="true" EmptyDataText="<div class='text-center p-4'><i class='fa-solid fa-folder-open text-muted mb-3' style='font-size: 2rem;'></i><p class='text-muted mb-0'>No hay otros movimientos.</p></div>">
+                                                <Columns>
+                                                    <asp:TemplateField HeaderText="Fecha">
+                                                        <ItemTemplate><span class="text-secondary text-xs font-weight-bold"><%# Eval("Fecha", "{0:dd/MM/yyyy HH:mm}") %></span></ItemTemplate>
+                                                        <ItemStyle CssClass="align-middle text-center" />
+                                                    </asp:TemplateField>
+                                                    <asp:TemplateField HeaderText="Usuario">
+                                                        <ItemTemplate>
+                                                            <div class="d-flex px-3 py-1">
+                                                                <div class="avatar avatar-sm me-3 bg-gradient-dark shadow-sm d-flex align-items-center justify-content-center">
+                                                                    <i class="fa-solid fa-user-astronaut text-white"></i>
+                                                                </div>
+                                                                <div class="d-flex flex-column justify-content-center">
+                                                                    <h6 class="mb-0 text-sm font-weight-bold"><%# Eval("NombreUsuario") %></h6>
+                                                                </div>
+                                                            </div>
+                                                        </ItemTemplate>
+                                                        <HeaderStyle CssClass="ps-4" />
+                                                    </asp:TemplateField>
+                                                    <asp:TemplateField HeaderText="Módulo">
+                                                        <ItemTemplate><span class="text-xs font-weight-bold"><%# Eval("Modulo") %></span></ItemTemplate>
+                                                        <ItemStyle CssClass="align-middle text-center text-sm" />
                                                     </asp:TemplateField>
                                                     <asp:TemplateField HeaderText="Acción">
                                                         <ItemTemplate><span class="badge badge-sm bg-gradient-info shadow-info"><%# Eval("Accion") %></span></ItemTemplate>

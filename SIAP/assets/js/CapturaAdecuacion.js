@@ -60,6 +60,7 @@
             return r.text().then(function (t) {
                 var d = null; try { d = t ? JSON.parse(t) : null; } catch (e) { d = t; }
                 if (!r.ok) { var e = new Error(d && (d.mensaje || d.Message || d.ExceptionMessage) || (typeof d === 'string' ? d : 'Error ' + r.status)); e.status = r.status; e.datos = d; throw e; }
+                if (metodo !== 'GET' && window.Historial) setTimeout(Historial.refrescar, 400);   // el movimiento ya quedó en el historial
                 return d;
             });
         });
@@ -138,12 +139,41 @@
         $id('cFecha').value = fechaInput(a.Fecha);
         $id('cTotal').value = a.Id || a.Total ? num(a.Total).toFixed(2) : '';
         $id('cConcepto').value = a.Concepto || '';
+        pintarCancelacion();
         $id('titulo').textContent = a.Id ? (a.NumSolicitud || 'Adecuación ' + a.Id) : 'Nueva adecuación';
         $id('lblOrigen').textContent = a.Id ? (a.Origen === 'PDF' ? 'Importada del PDF de SIAHE' : 'Captura manual') : '';
         var vp = $id('btnVerPdf');
         vp.style.display = a.Id && a.TienePdf ? '' : 'none';
         if (a.Id) vp.href = API + a.Id + '/pdf';
         pintarOficio();
+    }
+
+    // ------------------------------------------------------------------ recurso de una cancelación de ministración
+    var cancelaciones = [];
+    /** Cancelaciones (en trámite o registradas) cuyo recurso no usa otra adecuación, para traspaso compensado o reducción líquida. */
+    function cargarCancelaciones() {
+        if (!a) return Promise.resolve();
+        return api('GET', API + 'cancelaciones-disponibles?ejercicio=' + (a.Ejercicio || $id('cEjercicio').value) + (a.Id ? '&adecuacionId=' + a.Id : ''))
+            .then(function (l) { cancelaciones = l || []; }).catch(function () { cancelaciones = []; }).then(pintarCancelacion);
+    }
+    function pintarCancelacion() {
+        if (!a) return;
+        var tipo = a.TipoClave || $id('cTipo').value, aplica = tipo === 'ET' || tipo === 'ER';
+        $id('boxCancelacion').style.display = aplica || a.CancelacionId ? '' : 'none';
+        $id('boxCancelacionAyuda').style.setProperty('display', aplica || a.CancelacionId ? 'flex' : 'none', 'important');
+        var sel = $id('cCancelacion'), lista = cancelaciones.slice();
+        if (a.CancelacionId && !lista.some(function (c) { return c.Id === a.CancelacionId; }))
+            lista.unshift({ Id: a.CancelacionId, NumDocumento: a.NumCancelacion || ('Id ' + a.CancelacionId), Importe: a.ImporteCancelacion || 0, Folios: '' });
+        sel.innerHTML = '<option value="">Las claves que ceden (normal)</option>' + lista.map(function (c) {
+            return '<option value="' + c.Id + '">Cancelación ' + esc(c.NumDocumento) + ' · ' + dinero(c.Importe) + (c.Folios ? ' · ' + esc(c.Folios) : '') + '</option>';
+        }).join('');
+        sel.value = a.CancelacionId ? String(a.CancelacionId) : '';
+        sel.disabled = !editable();
+        var c = lista.filter(function (x) { return x.Id === a.CancelacionId; })[0];
+        $id('lblCancelacion').innerHTML = a.CancelacionId
+            ? (tipo === 'ER' ? '<b>Reducción líquida</b>: el recurso cancelado regresa a Hacienda.' : '<b>Traspaso compensado</b>: lo que cede ya salió con la cancelación (es virtual); las claves que reciben lo reciben en el mes actual o después.') +
+              ' La adecuación debe ser por el total' + (c ? ' (' + dinero(c.Importe) + ')' : '') + '.'
+            : (cancelaciones.length ? cancelaciones.length + ' cancelación(es) con recurso sin usar.' : 'No hay cancelaciones con recurso sin usar.');
     }
 
     function leerEncabezado() {
@@ -174,7 +204,7 @@
     function dto() {
         return {
             Id: a.Id || 0, Ejercicio: a.Ejercicio, TipoClave: a.TipoClave, NumSolicitud: a.NumSolicitud, Fecha: a.Fecha || '0001-01-01',
-            Total: num(a.Total), Concepto: a.Concepto, Origen: a.Id ? a.Origen : 'MANUAL',
+            Total: num(a.Total), Concepto: a.Concepto, Origen: a.Id ? a.Origen : 'MANUAL', CancelacionId: a.CancelacionId || null,
             OficioId: null, NumOficio: a.NumOficio || null, FechaOficio: a.NumOficio && a.FechaOficio ? a.FechaOficio : null,
             Movimientos: a.Movimientos.map(function (m, k) {
                 return {
@@ -421,6 +451,7 @@
     // ------------------------------------------------------------------ estatus y acciones
     function pintarEstado() {
         var e = a.Id ? a.EstatusId : 0;
+        if (window.Historial) Historial.pintar('historial', 'ADECUACION', a.Id);
         var chip = $id('chipEstatus');
         chip.className = 'estado ' + (e === 3 ? 'hecho' : e === 4 ? 'mal' : e === 2 ? 'ok' : 'leyendo');
         chip.textContent = !a.Id ? 'Nueva' : ['', 'En formulación', 'En trámite', 'Registrada', 'Cancelada'][e];
@@ -441,11 +472,14 @@
         $id('btnGuardar').style.display = e === 1 ? '' : 'none';
         $id('btnTramite').style.display = e === 1 ? '' : 'none';
         $id('btnRegistrar').style.display = e === 1 || e === 2 ? '' : 'none';
-        $id('btnCancelar').style.display = e === 1 || e === 2 ? '' : 'none';
+        // En formulación cancela cualquiera; en trámite o registrada solo el Administrador o quien tenga la facultad
+        var puede = window.PUEDE_CANCELAR === true || window.ES_ADMIN === true;
+        $id('btnCancelar').style.display = e === 1 || (e === 2 && puede) ? '' : 'none';
+        $id('btnAnular').style.display = e === 3 && puede ? '' : 'none';
         $id('btnAfectaciones').href = 'DetalleAdecuacion.aspx?id=' + a.Id;
         $id('lblPie').textContent = e === 1 ? 'En formulación todavía no afecta las claves.' :
-            e === 2 ? 'En trámite: ya salió lo que cede; lo que recibe se aplica al registrar.' :
-            e === 3 ? 'Registrada: ya no se modifica ni se cancela; se revierte con otra adecuación.' :
+            e === 2 ? 'En trámite: ya salió lo que cede; lo que recibe se aplica al registrar.' + (puede ? '' : ' Solo el administrador (o quien tenga la facultad) la puede cancelar.') :
+            e === 3 ? 'Registrada: ya no se modifica; ' + (puede ? 'puede cancelarla si ninguna ministración tiene asignado su recurso.' : 'solo el administrador (o quien tenga la facultad) la puede cancelar.') :
             e === 4 ? 'Cancelada' + (a.MotivoCancelacion ? ': ' + a.MotivoCancelacion : '.') : '';
         pintarFilas();
     }
@@ -477,13 +511,29 @@
     function cancelar() {
         Swal.fire({
             type: 'warning', title: '¿Cancelar la adecuación?', input: 'text', inputPlaceholder: 'Motivo de la cancelación',
-            html: a.EstatusId === 2 ? 'Lo que se apartó se devuelve a las claves.' : '', showCancelButton: true,
+            html: a.EstatusId === 2 ? 'Lo que se apartó se devuelve a las claves.<br/><span class="text-xs">No se cancela si alguna ministración ya tiene asignado recurso de esta adecuación.</span>' : '', showCancelButton: true,
             confirmButtonText: 'Cancelar adecuación', cancelButtonText: 'Regresar', confirmButtonColor: '#9F2241',
             inputValidator: function (v) { return !v || !v.trim() ? 'Capture el motivo' : null; }
         }).then(function (r) {
             if (!r.value) return;
             esperando('Cancelando…');
             api('POST', API + 'cancelar', { Id: a.Id, Motivo: r.value.trim() }).then(function () { return abrir(a.Id).then(function () { aviso('Cancelada'); }); })
+                .catch(function (e) { Swal.close(); alerta('error', 'No se pudo cancelar', esc(e.message)); });
+        });
+    }
+
+    /** Cancela (anula) una adecuación REGISTRADA (Administrador o facultad): devuelve el recurso a las claves en los mismos meses. */
+    function anular() {
+        Swal.fire({
+            type: 'warning', title: '¿Cancelar la adecuación registrada?', input: 'text', inputPlaceholder: 'Motivo (p. ej. era la cancelación de ministración 21111206OM10008)',
+            html: 'Cada clave recupera lo que esta adecuación le quitó o le dio, <b>en los mismos meses</b>, y la adecuación queda <b>cancelada</b>.<br/>' +
+                  '<span class="text-xs">No se cancela si alguna ministración ya tiene asignado recurso de esta adecuación, o si una clave quedaría con menos calendario que lo ministrado.</span>',
+            showCancelButton: true, confirmButtonText: 'Cancelar adecuación', cancelButtonText: 'Regresar', confirmButtonColor: '#9F2241',
+            inputValidator: function (v) { return !v || !v.trim() ? 'Capture el motivo' : null; }
+        }).then(function (r) {
+            if (!r.value) return;
+            esperando('Cancelando…');
+            api('POST', API + 'anular', { Id: a.Id, Motivo: r.value.trim() }).then(function () { return abrir(a.Id).then(function () { aviso('Cancelada: el recurso regresó a las claves'); }); })
                 .catch(function (e) { Swal.close(); alerta('error', 'No se pudo cancelar', esc(e.message)); });
         });
     }
@@ -513,17 +563,41 @@
         ['cOficio', 'cFechaOficio', 'cSolicitud', 'cFecha', 'cTotal', 'cConcepto'].forEach(function (k) {
             $id(k).addEventListener('input', function () { if (!a) return; cambios = true; leerEncabezado(); if (k === 'cOficio') pintarOficio(); pintarValidacion(); if (a.Id) programarValidacion(); });
         });
-        $id('cTipo').addEventListener('change', function () { a.TipoClave = this.value; $id('lblReglas').textContent = AYUDA[a.TipoClave] || ''; });
-        $id('cEjercicio').addEventListener('change', function () { a.Ejercicio = parseInt(this.value, 10); cargarOficios(); });
+        $id('cTipo').addEventListener('change', function () {
+            a.TipoClave = this.value; $id('lblReglas').textContent = AYUDA[a.TipoClave] || '';
+            if (a.TipoClave !== 'ET' && a.TipoClave !== 'ER') a.CancelacionId = null;
+            pintarCancelacion();
+        });
+        $id('cCancelacion').addEventListener('change', function () {
+            a.CancelacionId = this.value ? parseInt(this.value, 10) : null;
+            var c = cancelaciones.filter(function (x) { return x.Id === a.CancelacionId; })[0];
+            if (c) { $id('cTotal').value = num(c.Importe).toFixed(2); a.Total = num(c.Importe); }
+            cambios = true; pintarCancelacion(); pintarValidacion(); if (a.Id) programarValidacion();
+        });
+        $id('cEjercicio').addEventListener('change', function () { a.Ejercicio = parseInt(this.value, 10); cargarOficios(); cargarCancelaciones(); });
         $id('btnGuardarEncabezado').addEventListener('click', function () { guardar().then(function () { if (!a.Movimientos.length) agregarMovimiento(); }).catch(function () { }); });
         $id('btnGuardar').addEventListener('click', function () { guardar().catch(function () { }); });
         $id('btnTramite').addEventListener('click', function () { accion('tramite'); });
         $id('btnRegistrar').addEventListener('click', function () { accion('registrar'); });
         $id('btnCancelar').addEventListener('click', cancelar);
+        $id('btnAnular').addEventListener('click', anular);
         $id('btnGuardarOficio').addEventListener('click', guardarOficio);
         window.addEventListener('beforeunload', function (e) { if (cambios && editable()) { e.preventDefault(); e.returnValue = ''; } });
 
         var id = parseInt(new URLSearchParams(location.search).get('id'), 10);
-        cargarEjercicios().then(cargarOficios).then(function () { if (id) abrir(id); else nueva(); });
+        var deCancelacion = parseInt(new URLSearchParams(location.search).get('cancelacion'), 10);
+        cargarEjercicios().then(cargarOficios).then(function () { return id ? abrir(id) : nueva(); }).then(function () {
+            return cargarCancelaciones().then(function () {
+                // Viene de "Capturar adecuación" en una cancelación: traspaso compensado por el total
+                if (!id && deCancelacion) {
+                    var c = cancelaciones.filter(function (x) { return x.Id === deCancelacion; })[0];
+                    if (c) {
+                        $id('cTipo').value = 'ET'; a.TipoClave = 'ET'; $id('lblReglas').textContent = AYUDA.ET || '';
+                        a.CancelacionId = c.Id; a.Total = num(c.Importe); $id('cTotal').value = a.Total.toFixed(2);
+                        pintarCancelacion();
+                    }
+                }
+            });
+        });
     });
 })();

@@ -42,6 +42,9 @@ namespace SIAP
                     Session["VerAdecuaciones"] = user.VerAdecuaciones || user.Rol == "Administrador";
                     Session["VerMinistraciones"] = user.VerMinistraciones || user.Rol == "Administrador";
                     Session["VerCatalogos"] = user.VerCatalogos || user.Rol == "Administrador";
+                    Session["VerCancelaciones"] = user.VerCancelaciones || user.Rol == "Administrador";
+                    // Facultad especial: cancelar adecuaciones en trámite o registradas
+                    Session["CancelarAdecuaciones"] = user.CancelarAdecuaciones || user.Rol == "Administrador";
 
                     // Registrar log de inicio de sesión
                     repo.RegistrarLog(user.Id, "Sistema", "Login", $"Inicio de sesión exitoso desde IP: {Request.UserHostAddress}");

@@ -40,6 +40,10 @@ namespace SIAP
                 var sysLogs = System.Linq.Enumerable.Where(logs, l => l.Modulo == "Sistema" || l.Modulo == "Autenticación");
                 var adecLogs = System.Linq.Enumerable.Where(logs, l => l.Modulo == "Adecuaciones");
                 var minLogs = System.Linq.Enumerable.Where(logs, l => l.Modulo == "Ministraciones");
+                var canLogs = System.Linq.Enumerable.Where(logs, l => l.Modulo == "Cancelaciones");
+                // Presupuesto, usuarios, catálogos, reportes...: antes no se veían en ninguna pestaña
+                var principales = new System.Collections.Generic.HashSet<string> { "Sistema", "Autenticación", "Adecuaciones", "Ministraciones", "Cancelaciones" };
+                var otrosLogs = System.Linq.Enumerable.Where(logs, l => !principales.Contains(l.Modulo ?? ""));
 
                 gvSistema.DataSource = sysLogs;
                 gvSistema.DataBind();
@@ -49,6 +53,12 @@ namespace SIAP
 
                 gvMinistraciones.DataSource = minLogs;
                 gvMinistraciones.DataBind();
+
+                gvCancelaciones.DataSource = canLogs;
+                gvCancelaciones.DataBind();
+
+                gvOtros.DataSource = otrosLogs;
+                gvOtros.DataBind();
             }
             catch (Exception ex)
             {

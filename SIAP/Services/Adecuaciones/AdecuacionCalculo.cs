@@ -44,6 +44,11 @@ namespace SIAP.Services.Adecuaciones
         public DateTime Fecha { get; set; }
         public decimal Total { get; set; }
         public List<MovimientoAdecuacion> Movimientos { get; set; } = new List<MovimientoAdecuacion>();
+        /// <summary>
+        /// Con valor: la adecuación usa el recurso de una cancelación de ministración por este importe. Lo que cede es virtual
+        /// (ya salió de la clave con la cancelación): no se revisa ni se descuenta el saldo de quien cede.
+        /// </summary>
+        public decimal? ImporteCancelacion { get; set; }
     }
 
     /// <summary>
@@ -169,6 +174,11 @@ namespace SIAP.Services.Adecuaciones
                 return r;
             }
             if (a.Movimientos.Count == 0) r.Errores.Add(new Observacion { Mensaje = "La adecuación no tiene movimientos." });
+            bool cedeVirtual = a.ImporteCancelacion.HasValue;
+            if (cedeVirtual && tipo != "ET" && tipo != "ER")
+                r.Errores.Add(new Observacion { Mensaje = "Solo un traspaso compensado (ET) o una reducción líquida (ER) puede usar el recurso de una cancelación de ministración." });
+            if (cedeVirtual && Math.Abs(a.Total - a.ImporteCancelacion.Value) > Tolerancia)
+                r.Errores.Add(new Observacion { Mensaje = "La adecuación debe ser por el total de la cancelación (" + M(a.ImporteCancelacion.Value) + "); el total es " + M(a.Total) + "." }); 
             if (a.Total <= 0) r.Errores.Add(new Observacion { Mensaje = "El total de la adecuación debe ser mayor a cero." });
 
             foreach (var g in a.Movimientos.GroupBy(x => x.Secuencia).Where(g => g.Count() > 1))
@@ -222,6 +232,8 @@ namespace SIAP.Services.Adecuaciones
             // 2. Cuadre según el tipo
             var activos = a.Movimientos.Where(m => m.Papel.HasValue && m.Papel != Papel.Contraparte).ToList();
             r.TotalCede = activos.Where(m => m.Papel == Papel.Cede).Sum(m => m.Importe);
+            // Con cancelación, si no se capturó quién cede, cede la cancelación completa (posición virtual)
+            if (cedeVirtual && !activos.Any(m => m.Papel == Papel.Cede)) r.TotalCede = a.ImporteCancelacion.Value;
             r.TotalRecibe = activos.Where(m => m.Papel == Papel.Recibe || m.Papel == Papel.Libera).Sum(m => m.Importe);
             switch (tipo)
             {
@@ -260,7 +272,7 @@ namespace SIAP.Services.Adecuaciones
             //    PorMes:    lo que sale de un mes no puede pasar de lo disponible en ese mes.
             //    Acumulado: lo no ministrado de meses anteriores se suma al mes (como en SIAHE): para cada mes,
             //               lo que sale hasta ese mes no puede pasar de lo disponible acumulado hasta ese mes.
-            foreach (var g in activos.Where(m => m.PresupuestoId.HasValue).GroupBy(m => m.Clave))
+            foreach (var g in activos.Where(m => m.PresupuestoId.HasValue && !(cedeVirtual && m.Papel == Papel.Cede)).GroupBy(m => m.Clave))
             {
                 var saldo = saldoDe(g.Key);
                 var sale = new decimal[13];
