@@ -63,7 +63,11 @@ namespace SIAP.Controllers
             if (!TienePermiso()) return SinAcceso();
             try { return Ok(accion()); }
             catch (ArgumentException ex) { return Content(HttpStatusCode.BadRequest, new { mensaje = ex.Message }); }
-            catch (Exception ex) { return InternalServerError(ex); }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Content(HttpStatusCode.InternalServerError, new { mensaje = "El servidor no tiene permiso de escribir en la carpeta Uploads/Cancelaciones. Dé permiso de escritura al usuario del sitio en IIS. Detalle: " + ex.Message });
+            }
+            catch (Exception ex) { return Content(HttpStatusCode.InternalServerError, new { mensaje = "Error: " + ex.Message }); }
         }
 
         [HttpGet, Route("lista")]
@@ -126,7 +130,8 @@ namespace SIAP.Controllers
                 if (!string.IsNullOrWhiteSpace(c.ArchivoTemporal) && System.Text.RegularExpressions.Regex.IsMatch(c.ArchivoTemporal, @"^[0-9a-f]{32}\.pdf$"))
                 {
                     string origen = HttpContext.Current.Server.MapPath("~/Uploads/Cancelaciones/tmp/" + c.ArchivoTemporal);
-                    if (File.Exists(origen))
+                    if (!File.Exists(origen))
+                        throw new ArgumentException("El PDF que se leyó ya no está en la carpeta temporal del servidor (Uploads/Cancelaciones/tmp). Vuelva a subir el PDF y guarde.");
                     {
                         int ej = c.Ejercicio > 0 ? c.Ejercicio : DateTime.Today.Year;
                         string carpeta = "~/Uploads/Cancelaciones/" + ej + "/";
@@ -165,6 +170,43 @@ namespace SIAP.Controllers
                 Log("Cancelar", r.NumDocumento + " (Id " + id + ") cancelada: " + req.Motivo, id, r.NumDocumento);
                 return r;
             });
+        }
+
+        /// <summary>
+        /// Adjunta (o reemplaza) el PDF del documento OM de una cancelación ya guardada, en cualquier estatus.
+        /// Solo guarda el archivo: no lee ni cambia los datos de la cancelación.
+        /// </summary>
+        [HttpPost, Route("{id:int}/pdf")]
+        public async Task<IHttpActionResult> SubirPdf(int id)
+        {
+            if (!TienePermiso()) return SinAcceso();
+            try
+            {
+                if (!Request.Content.IsMimeMultipartContent()) throw new ArgumentException("Envíe el PDF como formulario (multipart).");
+                var provider = await Request.Content.ReadAsMultipartAsync(new MultipartMemoryStreamProvider());
+                var parte = provider.Contents.FirstOrDefault(x => x.Headers.ContentDisposition != null && !string.IsNullOrEmpty(x.Headers.ContentDisposition.FileName));
+                if (parte == null) throw new ArgumentException("No se recibió ningún archivo.");
+                var bytes = await parte.ReadAsByteArrayAsync();
+                if (bytes.Length == 0) throw new ArgumentException("El archivo está vacío.");
+                if (bytes.Length > 15 * 1024 * 1024) throw new ArgumentException("El archivo pasa de 15 MB.");
+                if (!(bytes.Length > 4 && bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F')) throw new ArgumentException("El archivo no es un PDF.");
+                var d = _srv.DatosPdf(id);
+                string carpeta = "~/Uploads/Cancelaciones/" + d.Item1 + "/";
+                string nombre = string.Join("_", (d.Item2 ?? ("cancelacion_" + id)).Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries)) + ".pdf";
+                string destino = HttpContext.Current.Server.MapPath(carpeta);
+                Directory.CreateDirectory(destino);
+                File.WriteAllBytes(Path.Combine(destino, nombre), bytes);
+                string ruta = carpeta.Substring(2) + nombre;
+                _srv.GuardarPdf(id, ruta);
+                Log("SubirPdf", d.Item2 + " (Id " + id + "): " + ruta, id, d.Item2);
+                return Ok(new { Id = id, ArchivoPdf = ruta, Carpeta = destino });
+            }
+            catch (ArgumentException ex) { return Content(HttpStatusCode.BadRequest, new { mensaje = ex.Message }); }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Content(HttpStatusCode.InternalServerError, new { mensaje = "El servidor no tiene permiso de escribir en la carpeta Uploads/Cancelaciones. Dé permiso de escritura al usuario del sitio en IIS. Detalle: " + ex.Message });
+            }
+            catch (Exception ex) { return Content(HttpStatusCode.InternalServerError, new { mensaje = "No se guardó el PDF: " + ex.Message }); }
         }
 
         [HttpGet, Route("{id:int}/pdf")]

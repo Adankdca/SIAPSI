@@ -84,7 +84,8 @@
                     <div class="col-6 col-md-2"><label class="form-label text-xs mb-0">ABONO (importe total) *</label><input type="number" step="0.01" class="form-control form-control-sm text-end" id="cImporte" /></div>
                     <div class="col-12 col-md-4"><label class="form-label text-xs mb-0">PDF del documento (lo lee y llena todo)</label>
                         <div class="d-flex gap-1"><input type="file" accept="application/pdf" class="form-control form-control-sm" id="cPdf" />
-                        <a class="btn btn-sm btn-outline-secondary mb-0" id="btnVerPdf" target="_blank" style="display:none;">Ver PDF</a></div></div>
+                        <a class="btn btn-sm btn-outline-secondary mb-0" id="btnVerPdf" target="_blank" style="display:none;">Ver PDF</a></div>
+                        <div class="text-xs mt-1" id="lblPdf"></div></div>
                     <div class="col-12"><label class="form-label text-xs mb-0">Concepto</label><input class="form-control form-control-sm" id="cConcepto" placeholder="CANCELACIÓN PARCIAL DE LA MINISTRACIÓN" /></div>
                 </div>
             </div>
@@ -100,6 +101,11 @@
                 <button type="button" class="btn btn-sm btn-link mb-0 px-0" id="btnAgregar"><i class="fa-solid fa-plus me-1"></i>Agregar renglón</button>
             </div>
             </fieldset>
+            <div class="mt-2" id="boxAdjuntar" style="display:none;">
+                <label class="btn btn-sm btn-outline-secondary mb-0" for="cPdfAdjuntar"><i class="fa-solid fa-paperclip me-1"></i><span id="lblAdjuntar">Adjuntar PDF del documento</span></label>
+                <input type="file" accept="application/pdf" id="cPdfAdjuntar" style="display:none;" />
+                <span class="text-xs text-muted ms-2">Solo guarda el archivo; no cambia los datos de la cancelación.</span>
+            </div>
 
             <div id="mensajes"></div>
 
@@ -123,6 +129,6 @@
     <script src="assets/js/SweetAlert2/plugins/sweetAlert2/sweetalert2.all.min.js"></script>
     <script>var ES_ADMIN = <%= (Session["UsuarioRol"] != null && Session["UsuarioRol"].ToString() == "Administrador") ? "true" : "false" %>;</script>
     <script src="assets/js/Historial.js?v=1"></script>
-    <script src="assets/js/CapturaCancelacion.js?v=2"></script>
+    <script src="assets/js/CapturaCancelacion.js?v=3"></script>
 </body>
 </html>

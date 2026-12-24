@@ -113,6 +113,11 @@
         $id('cImporte').value = c.Importe ? num(c.Importe).toFixed(2) : '';
         $id('cConcepto').value = c.Concepto || '';
         $id('btnVerPdf').style.display = c.Id && c.TienePdf ? '' : 'none';
+        // PDF: en formulación se lee y llena todo; ya guardada (cualquier estatus) se puede adjuntar o reemplazar sin leerlo
+        $id('boxAdjuntar').style.display = c.Id && e !== 4 ? '' : 'none';
+        $id('lblAdjuntar').textContent = c.TienePdf ? 'Reemplazar PDF del documento' : 'Adjuntar PDF del documento';
+        $id('lblPdf').innerHTML = archivoTmp ? '<span class="text-warning">PDF leído: se guarda al pulsar Guardar.</span>' :
+            c.Id ? (c.TienePdf ? '<span class="text-success">PDF guardado.</span>' : '<span class="text-danger">Sin PDF guardado.</span>') : '';
         $id('btnVerPdf').href = c.Id ? API + c.Id + '/pdf' : '#';
         $id('editable').disabled = !editable();
         $id('btnGuardar').style.display = editable() ? '' : 'none';
@@ -210,7 +215,24 @@
             if (r.Ejercicio) $id('cEjercicio').value = r.Ejercicio;
             saldos = {};
             return cargarTodosLosSaldos().then(pintar);
-        }).catch(function (e) { Swal.close(); alerta('error', 'No se pudo leer el PDF', esc(e.message)); });
+        }).catch(function (e) {
+            Swal.close();
+            // Si no se pudo leer pero la cancelación ya está guardada, se puede adjuntar tal cual
+            if (c.Id) {
+                Swal.fire({ type: 'warning', title: 'No se pudo leer el PDF', html: esc(e.message) + '<br/><br/>¿Lo adjunto a la cancelación sin leerlo?',
+                    showCancelButton: true, confirmButtonText: 'Adjuntar', cancelButtonText: 'No', confirmButtonColor: '#9F2241' })
+                    .then(function (r) { if (r.value) adjuntarPdf(file); });
+            } else alerta('error', 'No se pudo leer el PDF', esc(e.message) + '<br/><br/>Capture los datos a mano, guarde, y después use "Adjuntar PDF".');
+        });
+    }
+    /** Adjunta o reemplaza el PDF de una cancelación ya guardada (sin leerlo). */
+    function adjuntarPdf(file) {
+        if (!c.Id) { alerta('warning', 'Primero guarde la cancelación'); return; }
+        var fd = new FormData(); fd.append('archivo', file, file.name);
+        esperando('Guardando el PDF…');
+        api('POST', API + c.Id + '/pdf', fd).then(function (r) {
+            return abrir(c.Id).then(function () { alerta('success', 'PDF guardado', '<span class="text-sm">' + esc(r.ArchivoPdf) + '</span>'); });
+        }).catch(function (e) { Swal.close(); alerta('error', 'No se guardó el PDF', esc(e.message)); });
     }
     function abrir(id) {
         return api('GET', API + id).then(function (r) { c = r; c.Revisada = true; saldos = {}; pintar(); return cargarTodosLosSaldos(); });
@@ -228,6 +250,7 @@
             c.Renglones.push({}); pintar();
         });
         $id('cPdf').addEventListener('change', function () { if (this.files[0]) leerPdf(this.files[0]); this.value = ''; });
+        $id('cPdfAdjuntar').addEventListener('change', function () { if (this.files[0]) adjuntarPdf(this.files[0]); this.value = ''; });
         $id('cImporte').addEventListener('input', pintarFilas);
         $id('btnAgregar').addEventListener('click', function () { c.Renglones.push({}); pintarFilas(); });
         $id('filas').addEventListener('click', function (e) {
