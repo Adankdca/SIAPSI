@@ -180,6 +180,7 @@
         $id('btnRegistrar').style.display = ed ? '' : 'none';
         $id('btnEliminar').style.display = m && m.EstatusId === 1 ? '' : 'none';
         $id('btnCancelar').style.display = m && m.EstatusId === 2 ? '' : 'none';
+        $id('btnCorregirFolio').style.display = m && m.Id && m.EstatusId !== 3 && window.ES_ADMIN === true ? '' : 'none';
         var ver = $id('btnVerVolante');
         if (m && m.TieneVolante) { ver.style.display = ''; ver.href = API + m.Id + '/volante'; } else ver.style.display = 'none';
         $id('cPdf').style.display = m && m.EstatusId === 3 ? 'none' : '';
@@ -468,6 +469,34 @@
         });
     }
 
+    /** Solo Administrador: corrige el número de ministración mal capturado. No cambia importes, mes, claves, cancelaciones ni gastos. */
+    function corregirFolio() {
+        Swal.fire({
+            title: 'Corregir folio',
+            html: '<div class="text-start text-sm">Folio actual: <b>' + esc(m.Folio) + '</b><br/>' +
+                  '<span class="text-xs">Solo cambia el número. Importes, mes, claves, oficios, cancelaciones y gastos quedan igual y ligados a esta ministración.</span>' +
+                  '<label class="form-label d-block mt-3 mb-1">Folio correcto</label><input id="swFolio" class="form-control" maxlength="30" placeholder="AAAAMM-TT00000" value="' + esc(m.Folio) + '" />' +
+                  '<label class="form-label d-block mt-2 mb-1">Motivo</label><input id="swMotivo" class="form-control" maxlength="300" placeholder="Ej. error de captura: los dígitos estaban invertidos" /></div>',
+            showCancelButton: true, confirmButtonText: 'Corregir', cancelButtonText: 'Cerrar',
+            preConfirm: function () {
+                var f = $id('swFolio').value.trim().toUpperCase(), mo = $id('swMotivo').value.trim();
+                if (!/^\d{6}-[A-Z]{2}\d+$/.test(f)) { Swal.showValidationMessage('El folio debe tener la forma AAAAMM-TT00000'); return false; }
+                if (f === m.Folio) { Swal.showValidationMessage('Es el mismo folio'); return false; }
+                if (!mo) { Swal.showValidationMessage('Capture el motivo'); return false; }
+                return { Folio: f, Motivo: mo };
+            }
+        }).then(function (r) {
+            if (!r.value) return;
+            esperando('Corrigiendo el folio…');
+            api('POST', API + m.Id + '/corregir-folio', r.value).then(function (x) {
+                return abrir(m.Id).then(function () {
+                    alerta('success', 'Folio corregido', esc(x.Anterior) + ' → <b>' + esc(x.Folio) + '</b>' +
+                        ((x.Avisos || []).length ? '<br/><span class="text-xs">' + x.Avisos.map(esc).join('<br/>') + '</span>' : ''));
+                });
+            }).catch(function (e) { Swal.close(); alerta('error', 'No se corrigió el folio', esc(e.message)); });
+        });
+    }
+
     function cancelar() {
         var filas = [];
         m.Renglones.forEach(function (r) { (r.Claves || []).forEach(function (c) { var q = Math.round(((Number(c.Importe) || 0) - (Number(c.Cancelado) || 0)) * 100) / 100; if (q > 0) filas.push({ Id: c.Id, Clave: c.Clave, Oficio: oficioDeClave(c), Queda: q }); }); });
@@ -599,6 +628,7 @@
         $id('btnGuardar').addEventListener('click', function () { guardar(false); });
         $id('btnRegistrar').addEventListener('click', function () { guardar(true); });
         $id('btnEliminar').addEventListener('click', eliminar);
+        $id('btnCorregirFolio').addEventListener('click', corregirFolio);
         $id('btnCancelar').addEventListener('click', cancelar);
 
         var id = parseInt(new URLSearchParams(location.search).get('id'), 10);

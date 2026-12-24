@@ -482,6 +482,7 @@
     <Compile Include="Repositories\EstructuraClaveRepository.cs" />
     <Compile Include="Repositories\SicofinRepository.cs" />
     <Compile Include="Services\Adecuaciones\AdecuacionCalculo.cs" />
+    <Compile Include="Services\Adecuaciones\ProrrateoCancelacion.cs" />
     <Compile Include="Services\Adecuaciones\AdecuacionKardex.cs" />
     <Compile Include="Controllers\MinistracionMotorController.cs" />
     <Compile Include="Controllers\ReportesController.cs" />

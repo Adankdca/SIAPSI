@@ -73,7 +73,22 @@ namespace SIAP.Controllers
             catch (AdecuacionInvalidaException ex) { return Content(HttpStatusCode.BadRequest, new { mensaje = ex.Message, validacion = ex.Resultado }); }
             catch (SinFacultadException ex) { return Content(HttpStatusCode.Forbidden, new { mensaje = ex.Message }); }
             catch (ArgumentException ex) { return Content(HttpStatusCode.BadRequest, new { mensaje = ex.Message }); }
-            catch (Exception ex) { return InternalServerError(ex); }
+            catch (System.Data.SqlClient.SqlException ex) when (ex.Number == 2601 || ex.Number == 2627)
+            {
+                // Llave duplicada: casi siempre la regla única de NumSolicitud que todavía cuenta las adecuaciones canceladas
+                return Content(HttpStatusCode.BadRequest, new
+                {
+                    mensaje = (ex.Message.IndexOf("adecuaciones", StringComparison.OrdinalIgnoreCase) >= 0
+                        ? "La base de datos no deja repetir el número de solicitud aunque la otra adecuación esté cancelada. " +
+                          "Ejecute el script 19 (versión corregida) en esta base y vuelva a guardar. "
+                        : "La base de datos rechazó un registro repetido. ") + "Detalle: " + ex.Message
+                });
+            }
+            catch (System.Data.SqlClient.SqlException ex)
+            {
+                return Content(HttpStatusCode.InternalServerError, new { mensaje = "La base de datos rechazó la operación: " + ex.Message });
+            }
+            catch (Exception ex) { return Content(HttpStatusCode.InternalServerError, new { mensaje = "Error inesperado: " + ex.Message }); }
         }
 
         // ---------------------------------------------------------------- Oficios
@@ -435,6 +450,13 @@ namespace SIAP.Controllers
         public IHttpActionResult CancelacionesDisponibles(int ejercicio, int? adecuacionId = null)
         {
             return Ejecutar(() => new SIAP.Services.Ministraciones.CancelacionMinistracionService().Disponibles(ejercicio, adecuacionId));
+        }
+
+        /// <summary>Renglones de una cancelación (ministración, clave, mes e importe) para prorratear su recurso entre las claves que reciben.</summary>
+        [HttpGet, Route("cancelacion/{id:int}/origenes")]
+        public IHttpActionResult OrigenesCancelacion(int id)
+        {
+            return Ejecutar(() => _motor.OrigenesDeCancelacion(id));
         }
 
         /// <summary>

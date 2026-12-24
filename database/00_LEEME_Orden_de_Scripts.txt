@@ -1,0 +1,36 @@
+﻿SIAP - Scripts de base de datos (SQL Server)
+============================================
+Antes de ejecutar algo en el SERVIDOR: haga un respaldo de la base.
+
+A) ESTRUCTURA - se ejecutan en este orden. Se pueden ejecutar más de una vez:
+   si algo ya existe, lo deja igual y no borra datos.
+   04_Estructura_Clave_y_Presupuesto_Inicial   estructura de la clave por año, carga del presupuesto inicial
+   08_Catalogo_ProgramaFondo_2026              catálogo Programa Fondo 2026
+   10_Adecuaciones_Estructura                  módulo de adecuaciones
+   14_Llave_Unica_ProgramaFondo                llave única Programa Fondo (si hay repetidos, solo los muestra)
+   15_Ministraciones_Estructura                módulo de ministraciones
+   16_Ministraciones_Varios_Oficios_y_Disponible
+   17_Cancelaciones_Ministracion               módulo de cancelaciones de ministración
+   18_Permisos_e_Historial                     permisos de cancelaciones, facultad cancelar adecuaciones, historial
+   19_Prorrateo_Cancelaciones                  prorrateo de cancelaciones, número de solicitud reutilizable
+
+B) VERIFICACIÓN - solo lectura, no cambian nada
+   09_Verificar_Instalacion                    revisa lo instalado hasta el script 08
+   11_Verificar_Adecuaciones                   revisa saldos y afectaciones de adecuaciones
+
+C) LIMPIEZA - BORRAN DATOS. No se ejecutan al actualizar el servidor.
+   Solo cuando se quiera reiniciar o repetir una prueba, y con respaldo:
+   03_Limpiar_Datos_Para_Nuevo_Ejercicio       deja solo catálogos y usuarios
+   06_Borrar_Presupuesto_Inicial_Ejercicio     borra la carga inicial de un año (se detiene si hay movimientos)
+   07_Dejar_Solo_Ejercicio_2026                borra lo de años anteriores
+   12_Revertir_Adecuaciones_Ejercicio          revierte todas las adecuaciones de un año
+   13_Limpiar_Todo_Para_Iniciar                deja la base lista para iniciar
+   15a_Quitar_Tablas_Ministracion_De_Otra_Base quita tablas de ministración creadas en otra base
+
+Para poner el SERVIDOR igual que su equipo local:
+   ejecute del grupo A los que el servidor todavía no tenga, en orden; normalmente 16, 17, 18 y 19.
+   Si no sabe cuáles tiene, ejecútelos todos en orden: no pasa nada si ya están.
+   Después recompile, publique, y que los usuarios vuelvan a iniciar sesión.
+
+No están aquí 01, 02 y 05: no forman parte de estas entregas. 01 y 02 son la creación de la base
+(SIAP_DB_SQLServer.sql) y las tablas de configuración, de la migración a SQL Server; el servidor ya los tiene.

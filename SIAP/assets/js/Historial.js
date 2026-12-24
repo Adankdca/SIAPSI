@@ -9,7 +9,7 @@
         Tramite: ['Envió a trámite', 'fa-paper-plane', 'tra'], Registrar: ['Registró', 'fa-circle-check', 'ok'],
         Cancelar: ['Canceló', 'fa-ban', 'mal'], CancelarParcial: ['Canceló parcial', 'fa-ban', 'mal'], Anular: ['Canceló (anuló registrada)', 'fa-rotate-left', 'mal'],
         EliminarBorrador: ['Eliminó borrador', 'fa-trash', 'mal'], SubirPdf: ['Subió PDF', 'fa-file-pdf', 'sec'], SubirVolante: ['Subió volante', 'fa-file-pdf', 'sec'],
-        AsignarOficio: ['Asignó oficio', 'fa-link', 'sec'], UsadaPorAdecuacion: ['Ligada a adecuación', 'fa-link', 'tra']
+        AsignarOficio: ['Asignó oficio', 'fa-link', 'sec'], CorregirFolio: ['Corrigió el folio', 'fa-pen-to-square', 'tra'], UsadaPorAdecuacion: ['Ligada a adecuación', 'fa-link', 'tra']
     };
     function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
     function fecha(f) {

@@ -161,6 +161,23 @@ namespace SIAP.Controllers
             });
         }
 
+        /// <summary>Corrige el folio (número de ministración) mal capturado sin tocar nada más. Solo Administrador.</summary>
+        [HttpPost, Route("{id:int}/corregir-folio")]
+        public IHttpActionResult CorregirFolio(int id, [FromBody] CorregirFolioRequest req)
+        {
+            var s = System.Web.HttpContext.Current?.Session;
+            if (s != null && s["UsuarioId"] != null && (s["UsuarioRol"] == null || s["UsuarioRol"].ToString() != "Administrador"))
+                return Content(HttpStatusCode.Forbidden, new { mensaje = "Solo el Administrador puede corregir el folio de una ministración." });
+            return Ejecutar(() =>
+            {
+                var r = _motor.CorregirFolio(id, req);
+                Log("CorregirFolio", "Folio " + r.Anterior + " → " + r.Folio + " (Id " + id + ")" +
+                    (r.CancelacionesActualizadas > 0 ? ", " + r.CancelacionesActualizadas + " registro(s) ligados (cancelaciones/gastos) con el folio nuevo" : "") +
+                    ". Motivo: " + req.Motivo, id, r.Folio);
+                return r;
+            });
+        }
+
         // ---------------------------------------------------------------- Volante (PDF escaneado)
         [HttpPost, Route("{id:int}/volante")]
         public async Task<IHttpActionResult> SubirVolante(int id)

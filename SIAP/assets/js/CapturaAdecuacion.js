@@ -59,7 +59,7 @@
         return fetch(ruta, op).then(function (r) {
             return r.text().then(function (t) {
                 var d = null; try { d = t ? JSON.parse(t) : null; } catch (e) { d = t; }
-                if (!r.ok) { var e = new Error(d && (d.mensaje || d.Message || d.ExceptionMessage) || (typeof d === 'string' ? d : 'Error ' + r.status)); e.status = r.status; e.datos = d; throw e; }
+                if (!r.ok) { var e = new Error(d && (d.mensaje || d.ExceptionMessage || d.Message) || (typeof d === 'string' ? d : 'Error ' + r.status)); e.status = r.status; e.datos = d; throw e; }
                 if (metodo !== 'GET' && window.Historial) setTimeout(Historial.refrescar, 400);   // el movimiento ya quedó en el historial
                 return d;
             });
@@ -110,6 +110,7 @@
 
     function nueva() {
         a = { Id: 0, Ejercicio: parseInt($id('cEjercicio').value, 10), TipoClave: '', NumSolicitud: '', Fecha: '', Total: 0, Concepto: '', Origen: 'MANUAL', EstatusId: 1, Movimientos: [] };
+        prorr = []; prorrAuto = false; origenes = []; origenesDe = null;
         pintarEncabezado(); pintarFilas(); pintarEstado();
     }
 
@@ -121,6 +122,10 @@
             a.Movimientos = (a.Movimientos || []).map(function (m) {
                 return { Secuencia: m.Secuencia, Clave: m.Clave, Operacion: m.Operacion, Importe: m.Importe, Calendario: (m.Calendario || []).map(function (l) { return { MesDe: l.MesDe, MesAl: l.MesAl, ImporteMes: l.ImporteMes }; }) };
             });
+            prorr = (d.Prorrateo || []).map(function (p) {
+                return { m: a.Movimientos.filter(function (x) { return x.Secuencia === p.Secuencia; })[0], det: p.CancelacionDetId, imp: num(p.Importe) };
+            }).filter(function (p) { return p.m; });
+            prorrAuto = false; origenes = []; origenesDe = null;
             if (String(a.Ejercicio) !== $id('cEjercicio').value) {
                 $id('cEjercicio').innerHTML += '<option>' + a.Ejercicio + '</option>'; $id('cEjercicio').value = String(a.Ejercicio);
             }
@@ -171,9 +176,168 @@
         sel.disabled = !editable();
         var c = lista.filter(function (x) { return x.Id === a.CancelacionId; })[0];
         $id('lblCancelacion').innerHTML = a.CancelacionId
-            ? (tipo === 'ER' ? '<b>Reducción líquida</b>: el recurso cancelado regresa a Hacienda.' : '<b>Traspaso compensado</b>: lo que cede ya salió con la cancelación (es virtual); las claves que reciben lo reciben en el mes actual o después.') +
+            ? (tipo === 'ER' ? '<b>Reducción líquida</b>: el recurso cancelado regresa a Hacienda.' : '<b>Traspaso compensado</b>: lo que cede ya salió con la cancelación (es virtual): <b>capture solo las claves que reciben (T/O 1)</b>, en el mes actual o después.') +
               ' La adecuación debe ser por el total' + (c ? ' (' + dinero(c.Importe) + ')' : '') + '.'
             : (cancelaciones.length ? cancelaciones.length + ' cancelación(es) con recurso sin usar.' : 'No hay cancelaciones con recurso sin usar.');
+        cargarOrigenes();
+    }
+
+    // ------------------------------------------------------------------ prorrateo del recurso de la cancelación
+    // En un traspaso compensado con cancelación: cuánto recibe cada clave de cada ministración cancelada (folio, clave y mes de origen).
+    // Es el control para las ministraciones virtuales (MV). Uno a uno y muchos a uno se llenan solos; muchos a muchos se propone y se ajusta.
+    var origenes = [], origenesDe = null, prorr = [], prorrAuto = false;
+    function usaProrrateo() { return !!(a && a.CancelacionId && a.TipoClave === 'ET'); }
+    function cargarOrigenes() {
+        if (!usaProrrateo()) { origenes = []; origenesDe = null; return Promise.resolve(); }
+        if (origenesDe === a.CancelacionId) return Promise.resolve();
+        var id = a.CancelacionId; origenesDe = id;
+        return api('GET', API + 'cancelacion/' + id + '/origenes').then(function (l) {
+            if (!a || a.CancelacionId !== id) return;
+            origenes = l || [];
+            prorr = prorr.filter(function (p) { return origenes.some(function (o) { return o.DetalleId === p.det; }); });
+            pintarValidacion();
+        }).catch(function () { origenes = []; origenesDe = null; });
+    }
+    function r2(v) { return Math.round(v * 100) / 100; }
+    function receptores() { return a.Movimientos.filter(function (m) { return papel('ET', parseInt(m.Operacion, 10)) === 'RECIBE' && num(m.Importe) > 0; }); }
+    function limpiarProrr() { prorr = prorr.filter(function (p) { return a.Movimientos.indexOf(p.m) >= 0 && p.imp > 0; }); }
+    function asignadoA(m) { return r2(prorr.filter(function (p) { return p.m === m; }).reduce(function (t, p) { return t + p.imp; }, 0)); }
+    function repartidoDe(det, salvo) { return r2(prorr.filter(function (p) { return p.det === det && p.m !== salvo; }).reduce(function (t, p) { return t + p.imp; }, 0)); }
+    function celda(m, det) { var p = prorr.filter(function (x) { return x.m === m && x.det === det; })[0]; return p ? p.imp : 0; }
+    function ordenOrigenes() { return origenes.slice().sort(function (x, y) { return x.Mes - y.Mes || x.Renglon - y.Renglon; }); }
+    /** Propuesta: del mes más antiguo al más reciente, llena las claves que reciben en su orden (una ministración se parte solo si hace falta). */
+    function proponerProrr() {
+        prorr = [];
+        var os = ordenOrigenes(), resto = os.map(function (o) { return num(o.Importe); }), i = 0;
+        receptores().forEach(function (m) {
+            var falta = num(m.Importe);
+            while (falta > 0.004 && i < os.length) {
+                var toma = r2(Math.min(falta, resto[i]));
+                if (toma > 0) prorr.push({ m: m, det: os[i].DetalleId, imp: toma });
+                falta = r2(falta - toma); resto[i] = r2(resto[i] - toma);
+                if (resto[i] <= 0.004) i++;
+            }
+        });
+    }
+    function totalOrigenes() { return r2(origenes.reduce(function (t, o) { return t + num(o.Importe); }, 0)); }
+    function totalReceptores() { return r2(receptores().reduce(function (t, m) { return t + num(m.Importe); }, 0)); }
+    /** Problemas del prorrateo (vacío = cuadra por clave y por ministración). */
+    function problemasProrr() {
+        var l = [];
+        receptores().forEach(function (m) {
+            var s = asignadoA(m);
+            if (Math.abs(s - num(m.Importe)) > 0.004) l.push('Mov. ' + (a.Movimientos.indexOf(m) + 1) + ' recibe ' + dinero(m.Importe) + ' y tiene prorrateado ' + dinero(s) + '.');
+        });
+        ordenOrigenes().forEach(function (o) {
+            var s = repartidoDe(o.DetalleId, null);
+            if (Math.abs(s - num(o.Importe)) > 0.004) l.push('La ministración ' + o.Folio + ' (' + MESES[o.Mes] + ') se canceló por ' + dinero(o.Importe) + ' y se reparte ' + dinero(s) + '.');
+        });
+        return l;
+    }
+    function cortaClave(c) { c = c || ''; return c.length > 14 ? '…' + c.substring(c.length - 14) : c; }
+
+    function pintarProrrateo() {
+        var box = $id('boxProrrateo');
+        if (!box) return;
+        if (!usaProrrateo() || !origenes.length) {
+            box.style.display = 'none'; box.innerHTML = '';
+            document.querySelectorAll('#filas [data-r="prorr"]').forEach(function (d) { d.innerHTML = ''; });
+            return;
+        }
+        limpiarProrr();
+        var rec = receptores(), ed = editable();
+        // Uno a uno / muchos a uno / muchos a muchos: se propone solo mientras el usuario no lo ajuste a mano
+        if (ed && rec.length && Math.abs(totalReceptores() - totalOrigenes()) <= 0.004 && (!prorr.length || (prorrAuto && problemasProrr().length))) { proponerProrr(); prorrAuto = true; }
+        document.querySelectorAll('#filas tr[data-k]').forEach(function (tr) {
+            var m = a.Movimientos[parseInt(tr.dataset.k, 10)], d = tr.querySelector('[data-r="prorr"]');
+            if (!d) return;
+            if (rec.indexOf(m) < 0) { d.innerHTML = ''; return; }
+            var s = asignadoA(m), ok = Math.abs(s - num(m.Importe)) <= 0.004, n = prorr.filter(function (p) { return p.m === m; }).length;
+            d.innerHTML = '<button type="button" class="btn btn-mini btn-prorr ' + (ok ? 'ok' : 'mal') + '" data-c="prorratear" title="De qué ministraciones canceladas sale lo que recibe esta clave">' +
+                '<i class="fa-solid fa-scale-balanced me-1"></i>Prorrateo</button>' +
+                '<div class="text-xs mt-1 ' + (ok ? 'text-success' : 'text-danger') + '">' + (ok ? n + ' ministración(es) ✓' : 'asignado ' + dinero(s)) + '</div>';
+        });
+        var os = ordenOrigenes(), probs = problemasProrr();
+        var h = '<div class="prorr-card"><div class="d-flex flex-wrap align-items-center gap-2 mb-2">' +
+            '<b><i class="fa-solid fa-scale-balanced me-1"></i>Prorrateo de la cancelación ' + esc(a.NumCancelacion || '') + '</b>' +
+            '<span class="text-xs text-muted">De qué ministración cancelada (folio, clave y mes) sale lo que recibe cada clave. ' +
+            (os.length === 1 ? 'Un solo origen: se asigna solo.' : rec.length === 1 ? 'Una sola clave recibe: recibe cada ministración completa.' : 'Varias ministraciones y varias claves: el sistema propone y usted ajusta con el botón Prorrateo de cada clave.') + '</span>' +
+            (ed && rec.length ? '<button type="button" class="btn btn-mini btn-outline-secondary ms-auto" id="btnProponerProrr">Volver a proponer</button>' : '') + '</div>' +
+            '<div class="table-responsive"><table class="prorr"><thead><tr><th>Ministración cancelada</th><th>Clave de origen</th><th>Mes</th><th class="num">Cancelado</th>' +
+            rec.map(function (m) { return '<th class="num"><a href="#" data-prorr="' + a.Movimientos.indexOf(m) + '">Mov. ' + (a.Movimientos.indexOf(m) + 1) + '</a><div class="mono">' + esc(cortaClave(m.Clave)) + '</div></th>'; }).join('') +
+            '<th class="num">Por asignar</th></tr></thead><tbody>' +
+            os.map(function (o) {
+                var falta = r2(num(o.Importe) - repartidoDe(o.DetalleId, null));
+                return '<tr><td class="mono">' + esc(o.Folio) + '</td><td class="mono" title="' + esc(o.Clave) + '">' + esc(cortaClave(o.Clave)) + '</td><td>' + MESES[o.Mes] + '</td><td class="num">' + dinero(o.Importe) + '</td>' +
+                    rec.map(function (m) { var v = celda(m, o.DetalleId); return '<td class="num">' + (v ? dinero(v) : '<span class="text-muted">—</span>') + '</td>'; }).join('') +
+                    '<td class="num ' + (Math.abs(falta) > 0.004 ? 'text-danger fw-bold' : 'text-success') + '">' + (Math.abs(falta) > 0.004 ? dinero(falta) : '✓') + '</td></tr>';
+            }).join('') +
+            '</tbody><tfoot><tr><td colspan="3">Recibe cada clave</td><td class="num">' + dinero(totalOrigenes()) + '</td>' +
+            rec.map(function (m) { var s = asignadoA(m), ok = Math.abs(s - num(m.Importe)) <= 0.004; return '<td class="num ' + (ok ? 'text-success' : 'text-danger') + '">' + dinero(s) + (ok ? ' ✓' : '<div class="text-xs">de ' + dinero(m.Importe) + '</div>') + '</td>'; }).join('') +
+            '<td></td></tr></tfoot></table></div>' +
+            (!rec.length ? '<div class="msg aviso mt-2">Capture las claves que reciben (T/O 1) para prorratear.</div>' :
+             probs.length ? '<div class="msg aviso mt-2"><ul>' + probs.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' :
+             '<div class="text-xs text-success mt-2">El prorrateo cuadra por clave y por ministración.</div>') + '</div>';
+        box.innerHTML = h; box.style.display = '';
+        var b = $id('btnProponerProrr');
+        if (b) b.onclick = function () { proponerProrr(); prorrAuto = true; cambios = true; pintarProrrateo(); };
+        box.querySelectorAll('[data-prorr]').forEach(function (x) { x.onclick = function (ev) { ev.preventDefault(); abrirProrrateo(a.Movimientos[parseInt(x.dataset.prorr, 10)]); }; });
+    }
+
+    /** Ventana para una clave que recibe: cuánto toma de cada ministración cancelada. */
+    function abrirProrrateo(m) {
+        if (!origenes.length) return;
+        var ed = editable(), os = ordenOrigenes(), sec = a.Movimientos.indexOf(m) + 1;
+        var filas = os.map(function (o) {
+            var otras = repartidoDe(o.DetalleId, m), disp = r2(num(o.Importe) - otras), v = celda(m, o.DetalleId);
+            return '<tr><td class="mono">' + esc(o.Folio) + '</td><td class="mono" title="' + esc(o.Clave) + '">' + esc(cortaClave(o.Clave)) + '</td><td>' + MESES[o.Mes] + '</td>' +
+                '<td class="num">' + dinero(o.Importe) + '</td><td class="num">' + dinero(otras) + '</td><td class="num' + (disp < 0 ? ' text-danger' : '') + '">' + dinero(disp) + '</td>' +
+                '<td><input type="number" step="0.01" min="0" class="form-control form-control-sm text-end pr-in" data-det="' + o.DetalleId + '" data-disp="' + Math.max(0, disp) + '" data-max="' + num(o.Importe) + '" value="' + (v ? v.toFixed(2) : '') + '"' + (ed ? '' : ' disabled') + ' /></td></tr>';
+        }).join('');
+        Swal.fire({
+            title: 'Prorrateo · Mov. ' + sec, width: 980,
+            html: '<div class="text-start text-sm"><div class="mb-2">Clave que recibe: <span class="mono">' + esc(m.Clave) + '</span> · recibe <b>' + dinero(m.Importe) + '</b></div>' +
+                '<table class="prorr w-100"><thead><tr><th>Ministración</th><th>Clave de origen</th><th>Mes</th><th class="num">Cancelado</th><th class="num">En otras claves</th><th class="num">Disponible</th><th style="width:150px;">Para esta clave</th></tr></thead>' +
+                '<tbody>' + filas + '</tbody></table>' +
+                '<div class="text-xs text-muted mt-1">Puede tomar de una ministración lo que hoy tiene otra clave; después ajuste esa clave (el resumen avisa qué no cuadra).</div>' +
+                '<div class="d-flex align-items-center mt-2 gap-2"><span id="prTot" class="fw-bold"></span>' +
+                (ed ? '<button type="button" class="btn btn-mini btn-outline-secondary ms-auto" id="prLlenar">Llenar con lo disponible</button>' : '') + '</div></div>',
+            showCancelButton: ed, confirmButtonText: ed ? 'Aplicar' : 'Cerrar', cancelButtonText: 'Cancelar',
+            onOpen: function () {
+                var ins = Swal.getContent().querySelectorAll('.pr-in');
+                var tot = function () {
+                    var s = 0; ins.forEach(function (i) { s += num(i.value); }); s = r2(s);
+                    var f = r2(num(m.Importe) - s);
+                    $id('prTot').innerHTML = 'Asignado ' + dinero(s) + ' de ' + dinero(m.Importe) + ' · ' +
+                        (Math.abs(f) <= 0.004 ? '<span class="text-success">cuadra ✓</span>' : '<span class="text-danger">' + (f > 0 ? 'falta ' : 'sobra ') + dinero(Math.abs(f)) + '</span>');
+                };
+                ins.forEach(function (i) { i.addEventListener('input', tot); });
+                var ll = $id('prLlenar');
+                if (ll) ll.onclick = function () {
+                    var falta = num(m.Importe);
+                    ins.forEach(function (i) { var t = r2(Math.max(0, Math.min(falta, num(i.dataset.disp)))); i.value = t ? t.toFixed(2) : ''; falta = r2(falta - t); });
+                    tot();
+                };
+                tot();
+            },
+            preConfirm: function () {
+                if (!ed) return true;
+                var mal = null, l = [];
+                Swal.getContent().querySelectorAll('.pr-in').forEach(function (i) {
+                    var v = num(i.value);
+                    if (v < 0) mal = 'No se permiten importes negativos.';
+                    else if (v > num(i.dataset.max) + 0.004) mal = 'Una ministración no puede dar más de lo que se le canceló.';
+                    l.push({ det: parseInt(i.dataset.det, 10), imp: v });
+                });
+                if (mal) { Swal.showValidationMessage(mal); return false; }
+                return l;
+            }
+        }).then(function (r) {
+            if (!ed || !r.value || r.value === true) return;
+            prorr = prorr.filter(function (p) { return p.m !== m; }).concat(r.value.filter(function (x) { return x.imp > 0; }).map(function (x) { return { m: m, det: x.det, imp: x.imp }; }));
+            prorrAuto = false; cambios = true;
+            pintarProrrateo();
+        });
     }
 
     function leerEncabezado() {
@@ -211,7 +375,11 @@
                     Secuencia: k + 1, Clave: (m.Clave || '').trim().toUpperCase(), Operacion: parseInt(m.Operacion, 10) || 0, Importe: num(m.Importe),
                     Calendario: (m.Calendario || []).map(function (l) { return { MesDe: l.MesDe, MesAl: l.MesAl, ImporteMes: num(l.ImporteMes) }; })
                 };
-            })
+            }),
+            // Prorrateo del recurso de la cancelación: Secuencia del movimiento que recibe y renglón de la cancelación
+            Prorrateo: usaProrrateo() ? prorr.filter(function (p) { return a.Movimientos.indexOf(p.m) >= 0 && p.imp > 0; }).map(function (p) {
+                return { Secuencia: a.Movimientos.indexOf(p.m) + 1, CancelacionDetId: p.det, Importe: num(p.imp) };
+            }) : []
         };
     }
 
@@ -268,7 +436,7 @@
                 '<td class="mono">' + (k + 1) + '</td>' +
                 '<td class="celda-clave"><input class="form-control mono in-clave" data-c="clave" value="' + esc(m.Clave) + '" spellcheck="false" autocomplete="off" placeholder="Escriba parte de la clave (3 o más caracteres)" />' +
                 '<div class="sugerencias" data-r="sug" style="display:none;"></div><div class="info-clave" data-r="info"></div><div class="err-fila" data-r="err"></div></td>' +
-                '<td><select class="form-select" data-c="to">' + ops + '</select><div class="mt-1" data-r="papel"></div></td>' +
+                '<td><select class="form-select" data-c="to">' + ops + '</select><div class="mt-1" data-r="papel"></div><div class="mt-1" data-r="prorr"></div></td>' +
                 '<td class="num"><input type="number" step="0.01" class="form-control in-importe" data-c="importe" value="' + (m.Importe ? num(m.Importe).toFixed(2) : '') + '" />' +
                 '<div class="text-xs mt-1" data-r="sumacal"></div></td>' +
                 '<td>' + cal + '<button type="button" class="btn btn-mini btn-link px-0" data-c="agregarlinea">+ línea</button>' +
@@ -288,11 +456,13 @@
             if (p === 'CEDE') cede += num(m.Importe);
             if (p === 'RECIBE' || p === 'LIBERA') recibe += num(m.Importe);
         });
+        var cedeCancel = !!(a.CancelacionId && (tipo === 'ET' || tipo === 'ER') && cede === 0);
+        if (cedeCancel) cede = num(a.Total);    // con cancelación, lo que cede es la cancelación (virtual)
         var cuenta = (tipo === 'EA' || tipo === 'EL') ? recibe : cede;
         var falta = Math.round((num(a.Total) - cuenta) * 100) / 100;
         var cuadre = (tipo === 'ET' || tipo === 'EC') ? Math.round((cede - recibe) * 100) / 100 : 0;
         $id('contador').innerHTML =
-            (tipo !== 'EA' && tipo !== 'EL' ? '<div><b>Cede</b><span>' + dinero(cede) + '</span></div>' : '') +
+            (tipo !== 'EA' && tipo !== 'EL' ? '<div><b>' + (cedeCancel ? 'Cede (cancelación)' : 'Cede') + '</b><span>' + dinero(cede) + '</span></div>' : '') +
             (tipo !== 'ER' ? '<div><b>' + (tipo === 'EL' ? 'Libera' : 'Recibe') + '</b><span>' + dinero(recibe) + '</span></div>' : '') +
             '<div><b>Monto de la adecuación</b><span>' + dinero(a.Total) + '</span></div>' +
             '<div class="falta ' + (falta === 0 ? 'ok' : 'mal') + '"><b>' + (falta >= 0 ? 'Falta' : 'Sobra') + '</b><span>' + dinero(Math.abs(falta)) + (falta === 0 ? ' ✓' : '') + '</span></div>' +
@@ -339,6 +509,7 @@
             }
             tr.querySelector('[data-r="disp"]').innerHTML = dh;
         });
+        pintarProrrateo();
     }
 
     function programarValidacion() { clearTimeout(tValidar); tValidar = setTimeout(validar, 450); }
@@ -410,6 +581,7 @@
             return;
         }
         var el = ev.target.closest('button[data-c]');
+        if (el && el.dataset.c === 'prorratear') { abrirProrrateo(filaDe(el)); return; }
         if (!el || !editable()) return;
         var m2 = filaDe(el);
         switch (el.dataset.c) {
@@ -440,6 +612,8 @@
         // Sugiere el T/O: el primero que todavía no se usa (en traspaso: primero cede, luego recibe)
         var usados = a.Movimientos.map(function (m) { return m.Operacion; });
         var to = (reglas.filter(function (r) { return r[2] !== 'CONTRAPARTE' && usados.indexOf(r[0]) < 0; })[0] || reglas[0] || [0])[0];
+        // Traspaso con cancelación: lo que cede ya es la cancelación; solo se capturan las claves que reciben
+        if (a.TipoClave === 'ET' && a.CancelacionId) to = 1;
         var mes = a.TipoClave === 'EA' || a.TipoClave === 'EL' || to === 1 ? mesMinimo() : 0;
         a.Movimientos.push({ Clave: '', Operacion: to, Importe: 0, Calendario: [{ MesDe: mes, MesAl: mes === 0 ? 0 : 12, ImporteMes: 0 }] });
         cambios = true;
@@ -570,8 +744,9 @@
         });
         $id('cCancelacion').addEventListener('change', function () {
             a.CancelacionId = this.value ? parseInt(this.value, 10) : null;
+            prorr = []; prorrAuto = false;
             var c = cancelaciones.filter(function (x) { return x.Id === a.CancelacionId; })[0];
-            if (c) { $id('cTotal').value = num(c.Importe).toFixed(2); a.Total = num(c.Importe); }
+            if (c) { $id('cTotal').value = num(c.Importe).toFixed(2); a.Total = num(c.Importe); a.NumCancelacion = c.NumDocumento; }
             cambios = true; pintarCancelacion(); pintarValidacion(); if (a.Id) programarValidacion();
         });
         $id('cEjercicio').addEventListener('change', function () { a.Ejercicio = parseInt(this.value, 10); cargarOficios(); cargarCancelaciones(); });
@@ -593,7 +768,7 @@
                     var c = cancelaciones.filter(function (x) { return x.Id === deCancelacion; })[0];
                     if (c) {
                         $id('cTipo').value = 'ET'; a.TipoClave = 'ET'; $id('lblReglas').textContent = AYUDA.ET || '';
-                        a.CancelacionId = c.Id; a.Total = num(c.Importe); $id('cTotal').value = a.Total.toFixed(2);
+                        a.CancelacionId = c.Id; a.NumCancelacion = c.NumDocumento; a.Total = num(c.Importe); $id('cTotal').value = a.Total.toFixed(2);
                         pintarCancelacion();
                     }
                 }

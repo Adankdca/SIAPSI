@@ -82,6 +82,15 @@
         .celda-clave { position: relative; }
         .pie-captura { position: sticky; bottom: 0; z-index: 6; background: rgba(255,255,255,.97); border-top: 1px solid #eee; }
         .paso-off { opacity: .45; pointer-events: none; }
+        .prorr-card { border: 1px solid #e9e1d3; background: #fcfaf6; border-radius: .6rem; padding: .75rem 1rem; }
+        table.prorr { border-collapse: collapse; font-size: .78rem; }
+        table.prorr th, table.prorr td { padding: .3rem .5rem; border-bottom: 1px solid #eee; white-space: nowrap; }
+        table.prorr th { font-size: .68rem; text-transform: uppercase; color: #8392ab; font-weight: 700; }
+        table.prorr .num { text-align: right; font-variant-numeric: tabular-nums; }
+        table.prorr tfoot td { font-weight: 700; border-top: 2px solid #ddd; }
+        .btn-prorr { border: 1px solid #b38e5d; color: #7a5c2e; background: #fff; }
+        .btn-prorr.ok { border-color: #2dce89; color: #1a7a52; }
+        .btn-prorr.mal { border-color: #9f2241; color: #9f2241; }
     </style>
     <script src="assets/js/SesionExpirada.js"></script>
 </head>
@@ -159,6 +168,7 @@
                     <th style="width:330px;">Calendario (DE – AL · importe por mes)</th><th style="width:160px;">Disponible</th><th style="width:30px;"></th>
                 </tr></thead><tbody id="filas"></tbody></table></div>
                 <button type="button" class="btn btn-sm btn-link mb-0 px-0" id="btnAgregar"><i class="fa-solid fa-plus me-1"></i>Agregar movimiento</button>
+                <div id="boxProrrateo" class="mt-3" style="display:none;"></div>
             </div>
         </div>
         <div id="historial" class="px-3 pb-3" style="display:none;"></div>
@@ -180,6 +190,6 @@
         // Cancelar adecuaciones en trámite o registradas: Administrador o usuario con esa facultad (Usuarios)
         var PUEDE_CANCELAR = <%= ((Session["UsuarioRol"] != null && Session["UsuarioRol"].ToString() == "Administrador") || (Session["CancelarAdecuaciones"] is bool && (bool)Session["CancelarAdecuaciones"])) ? "true" : "false" %>;</script>
     <script src="assets/js/Historial.js?v=1"></script>
-    <script src="assets/js/CapturaAdecuacion.js?v=5"></script>
+    <script src="assets/js/CapturaAdecuacion.js?v=8"></script>
 </body>
 </html>

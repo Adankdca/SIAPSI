@@ -660,6 +660,64 @@ namespace SIAP.Services.Ministraciones
             });
         }
 
+        // ------------------------------------------------------------------ Corregir folio
+
+        /// <summary>
+        /// Corrige el número de ministración (folio) mal capturado, sin tocar nada más: importes, mes, claves,
+        /// oficios, cancelaciones y gastos siguen igual (están ligados por Id; solo se actualiza el folio que muestran).
+        /// El folio nuevo debe ser del mismo ejercicio y no existir. Si cambia el tipo (MM, MD, MV...) se revisa el dígito
+        /// de ministración de cada renglón. Si el mes del folio no es el de la ministración, solo se avisa.
+        /// </summary>
+        public CorregirFolioResultado CorregirFolio(int id, CorregirFolioRequest req)
+        {
+            if (req == null || string.IsNullOrWhiteSpace(req.Motivo)) throw new ArgumentException("Capture el motivo de la corrección.");
+            var folio = MinistracionCalculo.LeerFolio(req.Folio);
+            if (folio == null) throw new ArgumentException("El folio debe tener la forma del volante: AAAAMM-TT00000 (p. ej. 202603-MM00859).");
+            return EnTransaccion((db, tx) =>
+            {
+                var m = db.QuerySingleOrDefault("SELECT Id, Ejercicio, Folio, TipoFolio, CAST(Mes AS INT) AS Mes, CAST(EstatusId AS INT) AS EstatusId FROM dbo.ministracion WITH (UPDLOCK) WHERE Id = @id", new { id }, tx);
+                if (m == null) throw new ArgumentException("La ministración no existe.");
+                if ((int)m.EstatusId == EstatusMinistracion.Cancelada) throw new ArgumentException("La ministración está cancelada: no se corrige su folio.");
+                string anterior = (string)m.Folio;
+                if (folio.Folio == anterior) throw new ArgumentException("El folio nuevo es igual al actual.");
+                if (folio.Anio != (int)m.Ejercicio) throw new ArgumentException("El folio " + folio.Folio + " es del año " + folio.Anio + " y la ministración es del ejercicio " + m.Ejercicio + ".");
+                var otra = db.QuerySingleOrDefault<string>("SELECT TOP 1 CAST(Id AS NVARCHAR(12)) FROM dbo.ministracion WHERE Ejercicio = @ej AND Folio = @f AND Id <> @id",
+                    new { ej = (int)m.Ejercicio, f = folio.Folio, id }, tx);
+                if (otra != null) throw new ArgumentException("Ya existe otra ministración con el folio " + folio.Folio + " (Id " + otra + ").");
+                var r = new CorregirFolioResultado { Id = id, Anterior = anterior, Folio = folio.Folio };
+                if (folio.Tipo != (string)m.TipoFolio)
+                {
+                    foreach (var dm in db.Query<string>("SELECT DISTINCT DM FROM dbo.ministracion_enlace WHERE MinistracionId = @id", new { id }, tx))
+                    {
+                        string err = MinistracionCalculo.ValidarDigito(folio.Tipo, dm);
+                        if (err != null) throw new ArgumentException("El tipo cambia de " + m.TipoFolio + " a " + folio.Tipo + " y no cuadra con un renglón (DM " + dm + "): " + err);
+                    }
+                    r.Avisos.Add("El tipo de ministración cambió de " + m.TipoFolio + " a " + folio.Tipo + ".");
+                }
+                if (folio.Mes != (int)m.Mes)
+                    r.Avisos.Add("El folio es de " + MinistracionCalculo.NombreMes[folio.Mes] + " y la ministración sigue registrada en " +
+                                 MinistracionCalculo.NombreMes[(int)m.Mes] + " (el mes no se cambia).");
+                db.Execute("UPDATE dbo.ministracion SET Folio = @f, TipoFolio = @t, FechaModificacion = SYSDATETIME() WHERE Id = @id",
+                    new { f = folio.Folio, t = folio.Tipo, id }, tx);
+                // Todo lo que depende de la ministración (claves, cancelaciones, gastos...) está ligado por MinistracionId, así que no cambia.
+                // Solo se actualiza el folio que guardan como texto para mostrarlo: toda tabla con columnas MinistracionId y Folio
+                // (hoy cancelacion_ministracion_det; cuando exista, la de gastos).
+                var tablas = db.Query<string>(@"
+                    SELECT QUOTENAME(SCHEMA_NAME(t.schema_id)) + N'.' + QUOTENAME(t.name)
+                    FROM sys.tables t
+                    WHERE t.name <> N'ministracion'
+                      AND EXISTS (SELECT 1 FROM sys.columns c WHERE c.object_id = t.object_id AND c.name = N'MinistracionId')
+                      AND EXISTS (SELECT 1 FROM sys.columns c WHERE c.object_id = t.object_id AND c.name = N'Folio')", null, tx).ToList();
+                foreach (var t in tablas)
+                {
+                    int k = db.Execute("UPDATE " + t + " SET Folio = @f WHERE MinistracionId = @id AND Folio = @anterior", new { f = folio.Folio, id, anterior }, tx);
+                    r.CancelacionesActualizadas += k;
+                    if (k > 0) r.Avisos.Add(k + " registro(s) de " + t.Replace("[dbo].", "").Trim('[', ']') + " ahora muestran el folio nuevo (siguen ligados igual).");
+                }
+                return r;
+            });
+        }
+
         // ------------------------------------------------------------------ Cancelar
 
         /// <summary>

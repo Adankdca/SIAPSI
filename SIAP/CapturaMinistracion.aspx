@@ -166,6 +166,7 @@
         <div id="historial" class="px-3 pb-3" style="display:none;"></div>
         <div class="pie-captura p-2 px-3 d-flex flex-wrap justify-content-end gap-2 align-items-center" id="pie">
             <span class="contador me-auto" id="contTotal"></span>
+            <button type="button" class="btn btn-sm btn-outline-secondary mb-0" id="btnCorregirFolio" style="display:none;" title="Solo Administrador: corrige el número de ministración sin tocar nada más">Corregir folio</button>
             <button type="button" class="btn btn-sm btn-outline-danger mb-0" id="btnEliminar" style="display:none;">Eliminar borrador</button>
             <button type="button" class="btn btn-sm btn-outline-danger mb-0" id="btnCancelar" style="display:none;">Cancelar ministración</button>
             <button type="button" class="btn btn-sm btn-outline-primary mb-0" id="btnGuardar">Guardar borrador</button>
@@ -176,7 +177,8 @@
     <script src="assets/js/core/popper.min.js"></script>
     <script src="assets/js/core/bootstrap.min.js"></script>
     <script src="assets/js/SweetAlert2/plugins/sweetAlert2/sweetalert2.all.min.js"></script>
-    <script src="assets/js/Historial.js?v=1"></script>
-    <script src="assets/js/CapturaMinistracion.js?v=7"></script>
+    <script>var ES_ADMIN = <%= (Session["UsuarioRol"] != null && Session["UsuarioRol"].ToString() == "Administrador") ? "true" : "false" %>;</script>
+    <script src="assets/js/Historial.js?v=2"></script>
+    <script src="assets/js/CapturaMinistracion.js?v=8"></script>
 </body>
 </html>

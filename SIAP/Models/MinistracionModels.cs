@@ -200,6 +200,23 @@ namespace SIAP.Models
         public DateTime FechaCreacion { get; set; }
     }
 
+    /// <summary>Corrección del número de ministración (folio) mal capturado. Solo Administrador.</summary>
+    public class CorregirFolioRequest
+    {
+        public string Folio { get; set; }
+        public string Motivo { get; set; }
+    }
+
+    public class CorregirFolioResultado
+    {
+        public int Id { get; set; }
+        public string Anterior { get; set; }
+        public string Folio { get; set; }
+        /// <summary>Registros de otras tablas (cancelaciones, gastos...) que mostraban el folio y se actualizaron.</summary>
+        public int CancelacionesActualizadas { get; set; }
+        public List<string> Avisos { get; set; } = new List<string>();
+    }
+
     public class CancelarMinistracionRequest
     {
         public string Motivo { get; set; }

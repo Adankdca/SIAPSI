@@ -62,6 +62,11 @@ namespace SIAP.Models
         /// <summary>Si no viene CancelacionId: número del documento de cancelación (p. ej. 21111206OM10008).</summary>
         public string NumCancelacion { get; set; }
         public List<MovimientoAdecuacion> Movimientos { get; set; } = new List<MovimientoAdecuacion>();
+        /// <summary>
+        /// Con cancelación en un traspaso compensado: cuánto recibe cada clave (Secuencia del movimiento) de cada renglón
+        /// de la cancelación (ministración, clave y mes de origen). Vacío = el sistema propone el prorrateo.
+        /// </summary>
+        public List<ProrrateoCancelacionDto> Prorrateo { get; set; } = new List<ProrrateoCancelacionDto>();
     }
 
     public class AdecuacionDetalleDto
@@ -91,6 +96,7 @@ namespace SIAP.Models
         public string NumCancelacion { get; set; }
         public decimal? ImporteCancelacion { get; set; }
         public List<MovimientoAdecuacion> Movimientos { get; set; } = new List<MovimientoAdecuacion>();
+        public List<ProrrateoCancelacionDto> Prorrateo { get; set; } = new List<ProrrateoCancelacionDto>();
     }
 
     public class ResultadoAdecuacion

@@ -85,9 +85,9 @@ namespace SIAP.Services.Adecuaciones
                 var r = ValidarEn(db, null, dto, false);
                 if (!string.IsNullOrWhiteSpace(dto.NumSolicitud))
                 {
-                    int rep = db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.adecuaciones WHERE Ejercicio = @Ejercicio AND NumSolicitud = @n AND Id <> @Id",
-                        new { dto.Ejercicio, n = dto.NumSolicitud.Trim().ToUpperInvariant(), dto.Id });
-                    if (rep > 0) r.Errores.Insert(0, new Observacion { Mensaje = "La solicitud " + dto.NumSolicitud + " ya está capturada." });
+                    // Una adecuación cancelada libera su número: se puede volver a capturar con el mismo número de solicitud
+                    string rep = SolicitudOcupada(db, null, dto.Ejercicio, dto.NumSolicitud.Trim().ToUpperInvariant(), dto.Id);
+                    if (rep != null) r.Errores.Insert(0, new Observacion { Mensaje = rep });
                 }
                 return r;
             }
@@ -141,9 +141,11 @@ namespace SIAP.Services.Adecuaciones
                             if (numOficio == null) throw new ArgumentException("El oficio seleccionado no existe en el ejercicio " + dto.Ejercicio + ".");
                         }
                         ResolverCancelacion(db, tx, dto);
-                        if (dto.NumSolicitud != null &&
-                            db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.adecuaciones WITH (UPDLOCK, HOLDLOCK) WHERE Ejercicio = @Ejercicio AND NumSolicitud = @NumSolicitud AND Id <> @Id", dto, tx) > 0)
-                            throw new ArgumentException("La solicitud " + dto.NumSolicitud + " ya está capturada.");
+                        if (dto.NumSolicitud != null)
+                        {
+                            string rep = SolicitudOcupada(db, tx, dto.Ejercicio, dto.NumSolicitud, dto.Id);
+                            if (rep != null) throw new ArgumentException(rep);
+                        }
 
                         if (dto.Id > 0)
                         {
@@ -173,6 +175,7 @@ namespace SIAP.Services.Adecuaciones
                         // Valida estructura (los saldos se revisan al pasar a trámite) y guarda los movimientos
                         var validacion = ValidarEn(db, tx, dto, false);
                         GuardarMovimientos(db, tx, dto);
+                        GuardarProrrateo(db, tx, dto, validacion);
 
                         var res = new ResultadoAdecuacion { Id = dto.Id, EstatusId = EstatusAdecuacion.Formulacion, Validacion = validacion };
                         if (dto.EstatusDestino.HasValue)
@@ -230,6 +233,126 @@ namespace SIAP.Services.Adecuaciones
                     new { id, oficioId, num }, tx);
                 return num;
             });
+        }
+
+        /// <summary>
+        /// Null si el número de solicitud está libre en el ejercicio; si no, el mensaje. Las adecuaciones canceladas no lo ocupan:
+        /// la adecuación correcta se puede capturar con el mismo número de la que se canceló.
+        /// </summary>
+        private static string SolicitudOcupada(SqlConnection db, SqlTransaction tx, int ejercicio, string numSolicitud, int id)
+        {
+            var otra = db.QueryFirstOrDefault(@"
+                SELECT TOP 1 a.Id, CAST(a.EstatusId AS INT) AS EstatusId FROM dbo.adecuaciones a" + (tx != null ? " WITH (UPDLOCK, HOLDLOCK)" : "") + @"
+                WHERE ISNULL(a.Ejercicio, YEAR(a.FechaSolicitud)) = @ejercicio AND a.NumSolicitud = @numSolicitud AND a.Id <> @id AND ISNULL(a.EstatusId, 1) <> 4
+                ORDER BY a.Id", new { ejercicio, numSolicitud, id }, tx);
+            if (otra == null) return null;
+            return "La solicitud " + numSolicitud + " ya está capturada (adecuación Id " + otra.Id + ", " + EstatusAdecuacion.Nombre((int)otra.EstatusId).ToLowerInvariant() +
+                   "). Solo se puede volver a usar el número de una adecuación cancelada.";
+        }
+
+        // ------------------------------------------------------------------ Prorrateo del recurso de una cancelación
+
+        private static bool? _tieneProrrateo;
+        /// <summary>La tabla del prorrateo es del script 19; sin ella todo sigue como antes (sin prorrateo).</summary>
+        private static bool TieneProrrateo(SqlConnection db, SqlTransaction tx)
+        {
+            if (_tieneProrrateo != true)
+                _tieneProrrateo = db.ExecuteScalar<int>("SELECT CASE WHEN OBJECT_ID(N'dbo.adecuacion_prorrateo_cancelacion', N'U') IS NULL THEN 0 ELSE 1 END", null, tx) == 1;
+            return _tieneProrrateo.Value;
+        }
+
+        /// <summary>Renglones de la cancelación: de qué ministración, clave y mes salió el recurso y cuánto.</summary>
+        private static List<OrigenCancelacion> OrigenesEn(SqlConnection db, SqlTransaction tx, int cancelacionId)
+        {
+            return db.Query<OrigenCancelacion>(@"
+                SELECT Id AS DetalleId, Renglon, MinistracionId, Folio, ClavePresupuestal AS Clave, CAST(Mes AS INT) AS Mes, Importe
+                FROM dbo.cancelacion_ministracion_det WHERE CancelacionId = @cancelacionId AND Importe > 0
+                ORDER BY Mes, Renglon", new { cancelacionId }, tx).ToList();
+        }
+
+        public List<OrigenCancelacion> OrigenesDeCancelacion(int cancelacionId)
+        {
+            using (var db = DbConnectionFactory.GetSqlConnection()) { db.Open(); return OrigenesEn(db, null, cancelacionId); }
+        }
+
+        private static List<ProrrateoCancelacionDto> LeerProrrateo(SqlConnection db, SqlTransaction tx, int adecuacionId)
+        {
+            if (!TieneProrrateo(db, tx)) return new List<ProrrateoCancelacionDto>();
+            return db.Query<ProrrateoCancelacionDto>(@"
+                SELECT Secuencia, CancelacionDetId, Importe, ClaveRecibe, MinistracionId, Folio, ClaveOrigen, CAST(MesOrigen AS INT) AS MesOrigen
+                FROM dbo.adecuacion_prorrateo_cancelacion WHERE AdecuacionId = @adecuacionId
+                ORDER BY Secuencia, MesOrigen, CancelacionDetId", new { adecuacionId }, tx).ToList();
+        }
+
+        private static void EscribirProrrateo(SqlConnection db, SqlTransaction tx, int adecuacionId, IEnumerable<ProrrateoCancelacionDto> filas)
+        {
+            db.Execute("DELETE FROM dbo.adecuacion_prorrateo_cancelacion WHERE AdecuacionId = @adecuacionId", new { adecuacionId }, tx);
+            foreach (var f in filas.Where(x => x.Importe > 0))
+                db.Execute(@"
+                    INSERT INTO dbo.adecuacion_prorrateo_cancelacion (AdecuacionId, Secuencia, ClaveRecibe, CancelacionDetId, MinistracionId, Folio, ClaveOrigen, MesOrigen, Importe)
+                    VALUES (@adecuacionId, @Secuencia, @ClaveRecibe, @CancelacionDetId, @MinistracionId, @Folio, @ClaveOrigen, @MesOrigen, @Importe)",
+                    new { adecuacionId, f.Secuencia, f.ClaveRecibe, f.CancelacionDetId, f.MinistracionId, f.Folio, f.ClaveOrigen, MesOrigen = (byte)Math.Max(0, Math.Min(12, f.MesOrigen)), Importe = Math.Round(f.Importe, 2) }, tx);
+        }
+
+        /// <summary>Completa los datos de origen y de la clave que recibe; quita renglones que no son de la cancelación o de un movimiento que recibe.</summary>
+        private static List<ProrrateoCancelacionDto> Completar(IEnumerable<ProrrateoCancelacionDto> filas, List<OrigenCancelacion> origenes, List<ReceptorProrrateo> receptores)
+        {
+            var porDet = origenes.ToDictionary(x => x.DetalleId);
+            var porSec = receptores.ToDictionary(x => x.Secuencia);
+            return filas.Where(f => f != null && f.Importe > 0 && porDet.ContainsKey(f.CancelacionDetId) && porSec.ContainsKey(f.Secuencia))
+                .GroupBy(f => new { f.Secuencia, f.CancelacionDetId })
+                .Select(g =>
+                {
+                    var o = porDet[g.Key.CancelacionDetId];
+                    return new ProrrateoCancelacionDto
+                    {
+                        Secuencia = g.Key.Secuencia, CancelacionDetId = o.DetalleId, Importe = Math.Round(g.Sum(x => x.Importe), 2), ClaveRecibe = porSec[g.Key.Secuencia].Clave,
+                        MinistracionId = o.MinistracionId, Folio = o.Folio, ClaveOrigen = o.Clave, MesOrigen = o.Mes
+                    };
+                }).ToList();
+        }
+
+        private static List<ReceptorProrrateo> Receptores(IEnumerable<MovimientoAdecuacion> movimientos)
+        {
+            return movimientos.Where(m => m.Papel == Papel.Recibe && m.Importe > 0)
+                .Select(m => new ReceptorProrrateo { Secuencia = m.Secuencia, Clave = m.Clave, Importe = m.Importe }).ToList();
+        }
+
+        /// <summary>
+        /// Al guardar (formulación): solo un traspaso compensado con cancelación lleva prorrateo. Se guarda el que capturó el usuario;
+        /// si no capturó ninguno y lo que reciben las claves ya suma la cancelación, se guarda la propuesta del sistema.
+        /// Si no cuadra se avisa (se exige al enviar a trámite).
+        /// </summary>
+        private static void GuardarProrrateo(SqlConnection db, SqlTransaction tx, AdecuacionGuardarDto dto, ResultadoCalculo validacion)
+        {
+            if (!TieneProrrateo(db, tx)) return;
+            if (!dto.CancelacionId.HasValue || dto.TipoClave != "ET")
+            {
+                EscribirProrrateo(db, tx, dto.Id, Enumerable.Empty<ProrrateoCancelacionDto>());
+                return;
+            }
+            var origenes = OrigenesEn(db, tx, dto.CancelacionId.Value);
+            var receptores = Receptores(dto.Movimientos);
+            var filas = Completar(dto.Prorrateo ?? new List<ProrrateoCancelacionDto>(), origenes, receptores);
+            if (filas.Count == 0 && Math.Abs(receptores.Sum(r => r.Importe) - origenes.Sum(o => o.Importe)) <= 0.005m)
+                filas = ProrrateoCancelacion.Proponer(origenes, receptores);
+            EscribirProrrateo(db, tx, dto.Id, filas);
+            foreach (var e in ProrrateoCancelacion.Validar(origenes, receptores, filas))
+                validacion.Avisos.Add(new Observacion { Mensaje = "Prorrateo: " + e });
+        }
+
+        /// <summary>Al enviar a trámite: el prorrateo debe cuadrar. Si no hay, se usa la propuesta del sistema.</summary>
+        private static void ProrrateoEnTramite(SqlConnection db, SqlTransaction tx, AdecuacionGuardarDto dto)
+        {
+            if (!TieneProrrateo(db, tx) || !dto.CancelacionId.HasValue || dto.TipoClave != "ET") return;
+            var origenes = OrigenesEn(db, tx, dto.CancelacionId.Value);
+            var receptores = Receptores(dto.Movimientos);
+            var filas = Completar(LeerProrrateo(db, tx, dto.Id), origenes, receptores);
+            if (filas.Count == 0) filas = ProrrateoCancelacion.Proponer(origenes, receptores);
+            var err = ProrrateoCancelacion.Validar(origenes, receptores, filas);
+            if (err.Count > 0)
+                throw new ArgumentException("El prorrateo de la cancelación no cuadra (cuánto recibe cada clave de cada ministración): " + string.Join(" ", err));
+            EscribirProrrateo(db, tx, dto.Id, filas);
         }
 
         private static void GuardarMovimientos(SqlConnection db, SqlTransaction tx, AdecuacionGuardarDto dto)
@@ -440,6 +563,7 @@ namespace SIAP.Services.Adecuaciones
             var movIds = db.Query<dynamic>("SELECT Id, Secuencia FROM dbo.adecuacionmovimientos WHERE AdecuacionId = @id", new { id }, tx)
                            .ToDictionary(x => (int)x.Secuencia, x => (int)x.Id);
             if (dto.CancelacionId.HasValue) ResolverCancelacion(db, tx, dto);   // vuelve a revisar que siga disponible
+            ProrrateoEnTramite(db, tx, dto);
             foreach (var m in dto.Movimientos.Where(x => x.Papel.HasValue && x.Papel != Papel.Contraparte))
             {
                 int movId = movIds[m.Secuencia];
@@ -492,6 +616,7 @@ namespace SIAP.Services.Adecuaciones
                     WHERE a.Id = @id", new { id });
                 if (cab == null) return null;
                 cab.Movimientos = Leer(db, null, id).Movimientos;
+                cab.Prorrateo = LeerProrrateo(db, null, id);
                 return cab;
             }
         }
